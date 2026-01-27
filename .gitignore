@@ -1,0 +1,18 @@
+# 忽略 Python 虛擬環境 (避免 AI 讀取數萬個系統檔)
+gemini-agent/
+.venv/
+venv/
+__pycache__/
+*.pyc
+output/
+backend/data/
+Vercel/
+
+
+# 忽略環境變數檔
+.env
+*.pdf
+*.yaml
+
+# 忽略 Gemini 暫存
+.gemini/
