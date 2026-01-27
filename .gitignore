@@ -13,6 +13,7 @@ Vercel/
 .env
 *.pdf
 *.yaml
+*.db
 
 # 忽略 Gemini 暫存
 .gemini/
