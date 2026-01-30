@@ -10,15 +10,16 @@ from playwright.async_api import async_playwright
 from fake_useragent import UserAgent
 import pandas as pd
 
-# 確保能找到 config 模組
-try:
-    # 優先嘗試絕對路徑，確保作為模組或腳本執行時都能運作
-    backend_path = Path(__file__).parent.parent
-    if str(backend_path) not in sys.path:
-        sys.path.append(str(backend_path))
-    from config import DATA_DIR
-except ImportError:
-    from config import DATA_DIR
+import sys
+from pathlib import Path
+
+# Add project root to sys.path
+LOGIC_SCRAPER_DIR = Path(__file__).parent.absolute()
+PROJECT_ROOT = LOGIC_SCRAPER_DIR.parent.parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from backend.core.config import DATA_DIR
 
 # 強制輸出為 UTF-8 編碼
 # 解決 Windows 終端機亂碼問題
