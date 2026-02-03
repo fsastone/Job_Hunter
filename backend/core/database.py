@@ -76,21 +76,33 @@ def upsert_job(job_data):
     conn.commit()
     conn.close()
 
-def update_job_details(url, details):
+def update_job_details(url, details, job_id=None):
     """更新職缺詳細資訊 (Stage 2)"""
     conn = get_db_connection()
     cursor = conn.cursor()
     now = datetime.now().isoformat()
     
-    cursor.execute("""
-        UPDATE jobs SET
-            description = ?,
-            requirements = ?,
-            tags = ?,
-            is_detailed_scraped = 1,
-            updated_at = ?
-        WHERE url = ?
-    """, (details['description'], details['requirements'], details['tags'], now, url))
+    if job_id:
+        cursor.execute("""
+            UPDATE jobs SET
+                description = ?,
+                requirements = ?,
+                tags = ?,
+                is_detailed_scraped = 1,
+                updated_at = ?
+            WHERE id = ?
+        """, (details['description'], details['requirements'], details['tags'], now, job_id))
+    else:
+        cursor.execute("""
+            UPDATE jobs SET
+                description = ?,
+                requirements = ?,
+                tags = ?,
+                is_detailed_scraped = 1,
+                updated_at = ?
+            WHERE url = ?
+        """, (details['description'], details['requirements'], details['tags'], now, url))
+    
     conn.commit()
     conn.close()
 

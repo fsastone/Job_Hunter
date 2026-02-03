@@ -39,7 +39,7 @@ class ResumeTailor:
     def run_rendercv(self, yaml_path):
         yaml_path = Path(yaml_path).absolute()
         file_prefix = yaml_path.stem
-        print(f"[Render] 正在處理: {file_prefix}...")
+        print(f"[Rendering] 正在處理: {file_prefix}...")
         
         render_out = yaml_path.parent / "rendercv_output"
         if render_out.exists(): shutil.rmtree(render_out)
@@ -59,7 +59,7 @@ class ResumeTailor:
         )
         
         if result.returncode != 0:
-            print(f"[Error] RenderCV 失敗!\n{result.stdout}")
+            print(f"[!WARNING!] RenderCV 失敗!\n{result.stdout}")
             return False
 
         generated_pdfs = list(render_out.glob("**/*.pdf"))
@@ -67,7 +67,7 @@ class ResumeTailor:
             target_pdf = max(generated_pdfs, key=os.path.getmtime)
             final_pdf_path = OUTPUT_BASE / f"{file_prefix}.pdf"
             shutil.copy2(str(target_pdf), str(final_pdf_path))
-            print(f"[Success] PDF 已生成: {final_pdf_path}")
+            print(f"[Rendering] PDF 已生成: {final_pdf_path}")
             if render_out.exists(): shutil.rmtree(render_out)
             return True
         return False
@@ -106,7 +106,7 @@ class ResumeTailor:
             tailored_yaml = re.sub(r'```[a-z]*', '', tailored_yaml).strip()
             
         except Exception as e:
-            print(f"[Error] AI 生成失敗: {e}")
+            print(f"[!WARNING!] AI 生成失敗: {e}")
             return
 
         company_clean = self._sanitize_filename(job_data.get('company', 'Target'))

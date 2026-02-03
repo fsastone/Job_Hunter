@@ -21,12 +21,6 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from backend.core.config import DATA_DIR
 
-# 強制輸出為 UTF-8 編碼
-# 解決 Windows 終端機亂碼問題
-if sys.platform == "win32":
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', line_buffering=True)
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', line_buffering=True)
-
 class CakeResumeScraper:
     def __init__(self, headless=True):
         self.ua = UserAgent()
@@ -43,10 +37,9 @@ class CakeResumeScraper:
         ]
         return random.choice(viewports)
 
-    async def _human_delay(self, min_sec=5, max_sec=10):
+    async def _human_delay(self, min_sec=3, max_sec=7):
         # 隨機延遲，模擬人類行為
         delay = random.uniform(min_sec, max_sec)
-        print(f"[Wait] 模擬人類停留 {delay:.2f} 秒...")
         await asyncio.sleep(delay)
 
     async def _simulate_mouse_move(self, page):
@@ -100,7 +93,7 @@ class CakeResumeScraper:
                 return {"min": vals[0], "max": vals[0], "currency": currency, "type": pay_type}
             
         except Exception as e:
-            print(f"[Warning] 薪資解析失敗: {salary_str}, Error: {e}")
+            print(f"[!WARNING!] 薪資解析失敗: {salary_str}, Error: {e}")
         
         return {"min": None, "max": None, "currency": "TWD", "type": "unknown"}
 
@@ -123,7 +116,7 @@ class CakeResumeScraper:
                 # 構建 URL (CakeResume 分頁使用 ?page=n)
                 # 預設地點為 Taiwan: /in-Taiwan
                 search_url = f"{self.base_url}/{keyword}/in-Taiwan?page={p_idx}"
-                print(f"[Scrape] 正在爬取第 {p_idx} 頁: {search_url}")
+                print(f"[List_Scan] 正在爬取第 {p_idx} 頁: {search_url}")
 
                 try:
                     await page.goto(search_url, wait_until="domcontentloaded")
@@ -140,7 +133,7 @@ class CakeResumeScraper:
                     await page.wait_for_selector(job_card_selector, timeout=10000)
                     
                     cards = await page.query_selector_all(job_card_selector)
-                    print(f"[Info] 找到 {len(cards)} 個職缺卡片")
+                    print(f"[List_Scan] 找到 {len(cards)} 個職缺卡片")
 
                     for card in cards:
                         # 擷取各項欄位
@@ -206,7 +199,7 @@ class CakeResumeScraper:
                         results.append(job_data)
 
                 except Exception as e:
-                    print(f"[Error] 爬取第 {p_idx} 頁失敗: {e}")
+                    print(f"[!WARNING!] 爬取第 {p_idx} 頁失敗: {e}")
                     # 截圖存證
                     await page.screenshot(path=f"error_page_{p_idx}.png")
                 
@@ -221,7 +214,7 @@ class CakeResumeScraper:
         with open(output_path, "w", encoding="utf-8") as f:
             json.dump(results, f, ensure_ascii=False, indent=2)
         
-        print(f"[Success] 爬取完成，共 {len(results)} 筆資料，儲存至 {output_path}")
+        print(f"[List_Scan] 爬取完成，共 {len(results)} 筆資料，儲存至 {output_path}")
         return results
 
 class JobDetailScraper:
@@ -229,9 +222,8 @@ class JobDetailScraper:
         self.ua = UserAgent()
         self.headless = headless
 
-    async def _human_delay(self, min_sec=5, max_sec=10):
+    async def _human_delay(self, min_sec=2, max_sec=4):
         delay = random.uniform(min_sec, max_sec)
-        print(f"[Wait] 深度爬取休眠 {delay:.2f} 秒...")
         await asyncio.sleep(delay)
 
     async def scrape_detail(self, url):
@@ -244,22 +236,36 @@ class JobDetailScraper:
             details = {
                 "description": "",
                 "requirements": "",
-                "tags": ""
+                "tags": "",
+                "is_closed": False
             }
 
             try:
-                print(f"[Detail] 正在進入: {url}")
-                await page.goto(url, wait_until="domcontentloaded")
+                response = await page.goto(url, wait_until="domcontentloaded")
+                
+                # 檢查 HTTP 狀態碼
+                if response and (response.status >= 400):
+                    print(f"[!WARNING!] 偵測到錯誤狀態碼: {response.status}")
+                    details["is_closed"] = True
+                    return details
+
                 await asyncio.sleep(4) # 等待動態內容加載
+
+                # 檢查內容是否包含「找不到頁面」或「Error (4xx)」
+                page_text = await page.inner_text("body")
+                if "找不到您想找的頁面" in page_text or "Error (4" in page_text:
+                    print(f"[!WARNING!] 偵測到失效頁面文字")
+                    details["is_closed"] = True
+                    return details
 
                 # CakeResume 的新結構：
                 # 1. 嘗試捉取主描述區塊
-                # 可能的 selector: [class*="JobDescription_jobDescription"], [class*="JobDescription_descriptionSection"]
                 desc_selectors = [
                     '[class*="JobDescription_jobDescription"]',
                     '[class*="JobDescription_descriptionSection"]',
                     '#job-description',
-                    '.job-description'
+                    '.job-description',
+                    'div[class*="JobDescription_container"]'
                 ]
                 
                 for sel in desc_selectors:
@@ -327,7 +333,7 @@ class JobDetailScraper:
                     details["description"] = "\n".join(clean_lines)[:2500]
 
             except Exception as e:
-                print(f"[Error] 深度爬取失敗 {url}: {e}")
+                print(f"[!WARNING!] 深度爬取失敗 {url}: {e}")
             
             await browser.close()
             return details

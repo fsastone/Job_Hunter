@@ -20,7 +20,7 @@ def sync_json_to_db():
     all_json_files = list(DATA_DIR.glob("cakeresume_raw_*.json"))
     
     if not all_json_files:
-        print("[Filter] 沒有新的 JSON 檔案需要同步。")
+        print("[Filtering] 沒有新的 JSON 檔案需要同步。")
         return
 
     count = 0
@@ -36,7 +36,7 @@ def sync_json_to_db():
         # 移至封存資料夾
         shutil.move(str(json_file), ARCHIVE_DIR / json_file.name)
         
-    print(f"[Filter] 已同步 {count} 筆職缺，並將 {len(all_json_files)} 個檔案移至 archive。")
+    print(f"[Filtering] 已同步 {count} 筆職缺，並將 {len(all_json_files)} 個檔案移至 archive。")
 
 def cleanup_stale_jobs():
     """刪除過期的職缺資訊"""
@@ -52,7 +52,7 @@ def cleanup_stale_jobs():
     conn.commit()
     conn.close()
     if deleted_count > 0:
-        print(f"[Cleanup] 已刪除 {deleted_count} 筆超過 {STALE_DAYS_THRESHOLD} 天未更新的過期職缺。")
+        print(f"[Filtering] 已刪除 {deleted_count} 筆超過 {STALE_DAYS_THRESHOLD} 天未更新的過期職缺。")
 
 def apply_high_value_filter():
 # ... (rest of the function remains the same)
@@ -64,7 +64,7 @@ def apply_high_value_filter():
     cursor.execute("SELECT id, title, company, salary_raw, salary_type FROM jobs")
     rows = cursor.fetchall()
     
-    print(f"[Filter] 正在對 {len(rows)} 筆職缺進行企業價值評估...")
+    print(f"[Filtering] 正在對 {len(rows)} 筆職缺進行企業價值評估...")
     high_value_count = 0
     
     for row in rows:
@@ -89,7 +89,7 @@ def apply_high_value_filter():
             
     conn.commit()
     conn.close()
-    print(f"[Filter] 評分完成，共標記 {high_value_count} 筆高價值職缺 (Score >= {HIGH_VALUE_THRESHOLD})。")
+    print(f"[Filtering] 評分完成，共標記 {high_value_count} 筆高價值職缺 (Score >= {HIGH_VALUE_THRESHOLD})。")
 
 if __name__ == "__main__":
     sync_json_to_db()

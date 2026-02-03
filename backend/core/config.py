@@ -22,12 +22,19 @@ FOREIGN_KEYWORDS = [
     'Netflix', 'Tesla', 'AMD', 'Intel', 'Micron', 'ASML', 'Qualcomm'
 ]
 
-BLACKLIST_KEYWORDS = ['派遣', '駐點', '約聘']
+BLACKLIST_KEYWORDS = ['派遣', '駐點', '約聘', '時薪', 'hourly', '工讀', '兼職', 'freelance', '外包', '外站', '實習']
+
+# --- Out of Scope (Deep Engineering) ---
+OUT_OF_SCOPE_KEYWORDS = [
+    'IC Design', 'Verilog', 'FPGA', 'PCB Layout', 
+    'Firmware', 'Hardware Engineer', 'Embedded Engineer',
+    'Layout Engineer', 'Analog', 'RF Engineer', 'CPU Performance'
+]
 
 # Scoring Weights
 SCORE_WEIGHT_PUBLIC = 40
 SCORE_WEIGHT_FOREIGN = 60
-SCORE_NEG_BLACKLIST = -999
+SCORE_NEG_BLACKLIST = -100
 SCORE_BASE_NEGOTIABLE = 80
 
 # Filter Threshold

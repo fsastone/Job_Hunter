@@ -14,9 +14,10 @@ from backend.logic.scraper.cakeresume_scraper import CakeResumeScraper
 async def main():
     scraper = CakeResumeScraper()
     # 這裡可以根據需要調整關鍵字
-    keywords = ["Technical Product Manager", "AI Product Manager", "Project Manager"]
+    keywords = ["Project Manager"]
+    #keywords = ["Technical Product Manager", "AI Product Manager", "Project Manager", "Architect", "Fintech"]
     for kw in keywords:
-        print(f"[Workflow] 正在抓取關鍵字: {kw}")
+        print(f"[List_Scan] 正在抓取關鍵字: {kw}")
         await scraper.scrape_jobs(kw, pages=1) # 預設抓 1 頁測試
 
 if __name__ == "__main__":

@@ -26,11 +26,15 @@
     *   **選取**：從資料庫撈取高評分且尚未爬取詳細內容的職缺（依評分排序）。
     *   **更新**：進入職缺詳情頁抓取完整的描述與需求文字，存回資料庫並標記為 `is_detailed_scraped`。
 
-4.  **Stage 4: AI 客製化生成 (`workflow/4_run_resume_tailor.py`)**
+4.  **AI 客製化生成 (`workflow/4_run_resume_tailor.py`)**
     *   **改寫**：提取資料庫中評分最高的已掃描職缺，結合 Gemini API 與 `my_cv_v4.yaml` 母片生成針對性的履歷內容。
     *   **渲染**：呼叫 RenderCV 引擎產出 PDF，檔名會包含資料庫 ID (例如 `ID76_CV_Logitech_v4.pdf`)，以便追蹤回資料庫原始紀錄。
 
-## 執行流程
+5.  **市場情報分析 (`workflow/5_run_report.py`)**
+    *   **分析**：ETL 所有高價值且已掃描的職缺內容，利用 Gemini API 進行大數據歸納。
+    *   **產出**：生成 `market_analysis_report.md`，列出核心技能排行榜與針對 BPM 的轉型建議。
+
+## 專案結構圖
 
 所有可執行的腳本皆位於 `workflow/` 資料夾中，請依序執行：
 
