@@ -26,7 +26,7 @@ OUTPUT_BASE = PROJECT_ROOT / "output" / "resumes"
 class ResumeTailor:
     def __init__(self, api_key=None, master_cv_path=None):
         self.master_cv_path = Path(master_cv_path) if master_cv_path else None
-        self.model_id = 'gemini-2.0-flash'
+        self.model_id = 'gemini-2.5-pro'
         self.client = genai.Client(api_key=api_key) if api_key else None
         OUTPUT_BASE.mkdir(parents=True, exist_ok=True)
 

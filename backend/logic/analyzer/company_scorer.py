@@ -84,11 +84,12 @@ class CompanyScorer:
         avg_val = sum(vals) / len(vals)
         
         # 4. 數值量級校正 (Magnitude Normalization)
+        # 僅針對台幣 (active_rate == 1.0) 進行量級校正
         # 如果數字小於 5000，通常代表它本來就是以「萬」或「千」為單位
         # 但如果是「時薪」，不應隨意放大
         is_hourly = True if (salary_type == 'hourly' or '時' in salary_raw) else False
 
-        if avg_val < 5000 and not is_hourly:
+        if active_rate == 1.0 and avg_val < 5000 and not is_hourly:
             if avg_val < 50: # 極小值，如 5, 代表 5萬
                 avg_val = avg_val * 10000
             elif avg_val > 100: # 中間值，如 120, 代表 120萬

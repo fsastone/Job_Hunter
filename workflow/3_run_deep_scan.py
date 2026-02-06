@@ -40,11 +40,20 @@ async def main():
     parser = argparse.ArgumentParser(description="深度掃描職缺詳情")
     parser.add_argument("--limit", type=int, default=3, help="本次抓取的數量限制")
     parser.add_argument("--reset_ids", type=str, help="強制重置指定的 ID (逗號分隔)，例如: 7,13,14")
+    parser.add_argument("--reset_high_value", action="store_true", help="重置所有高價值職缺的掃描狀態以進行重新抓取")
     args = parser.parse_args()
 
     if args.reset_ids:
         ids_to_reset = [int(i.strip()) for i in args.reset_ids.split(',')]
         reset_job_status(ids_to_reset)
+    
+    if args.reset_high_value:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("UPDATE jobs SET is_detailed_scraped = 0 WHERE is_high_value = 1")
+        conn.commit()
+        print(f"[Deep_Scan] 已將所有高價值職缺重置為待掃描狀態。")
+        conn.close()
 
     jobs = get_target_jobs(limit=args.limit)
     if not jobs:

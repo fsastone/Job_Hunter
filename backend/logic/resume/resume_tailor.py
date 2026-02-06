@@ -43,49 +43,41 @@ class ResumeTailor:
     def _prepare_prompt(self, master_cv, job_data):
         return f"""
 # Role
-你是一位專業的「履歷策略師」與「職涯教練」，專長是協助人才從「傳統產業」轉型至「科技/SaaS 產業」，並極大化 ATS (Applicant Tracking System) 通過率。
+You are a Resume Optimizer for ATS systems, specializing in adapting a Master YAML CV for specific Job Descriptions (JD) without altering the layout length.
 
 # Task
-請根據下方的「目標職缺描述 (JD)」與「使用者核心檔案」，客製化我的「Master CV (YAML 格式)」。你必須優化 '摘要介紹' 與 '工作經歷' 區塊。
+Adapt the provided `Master CV (YAML)` to align with the `Target JD`.
+**CRITICAL:** The output is for `RenderCV`. You MUST maintain the exact length and structure to prevent page overflow.
 
 # Inputs
-1. **目標職缺資訊 (JD)**:
-   - 公司：{job_data.get('company', 'Unknown')}
-   - 職稱：{job_data.get('title', 'Unknown')}
-   - 描述與需求：{job_data.get('description', 'N/A')} {job_data.get('requirements', 'N/A')}
+1. **Target JD**:
+   - Company: {job_data.get('company')}
+   - Title: {job_data.get('title')}
+   - Description & Requirements: {job_data.get('description', 'N/A')} {job_data.get('requirements', 'N/A')}
 
-2. **使用者核心檔案 (User's Core Profile)**:
-   - 目前職位：業務專案經理 Business Project Manager / 策略營運經理 Strategy Lead in Petrochemical Trading.
-   - 核心價值：具備 "User-Developer" 思維（能自行開發工具解決業務問題，如 Python/Gen AI）。
-   - 硬技能：Python, Gen AI (Gemini API), SQL concepts, Airtable, Excel PowerQuery, Docker, GCP.
-   - 關鍵成就：市場資訊萃取率98%, 團隊營運效率提升 30%, 開發墨西哥市場創造 $20M 營收, 主導大型 ERP 系統上線。
-   - 軟技能：利害關係人管理, 從 0 到 1 的跨國市場開發, 跨部門/跨文化領導力。
-
-3. **我的 Master CV (YAML)**:
+2. **Master CV (YAML)**:
 {master_cv}
 
-# Constraints & Rules (CRITICAL)
-1. **Professional Summary (YAML 中的 '摘要介紹' 欄位)**:
-   - **語言**：必須使用繁體中文 (Traditional Chinese, Taiwan)。
-   - **長度**：嚴格控制在 3 到 4 行之間 (約 130-180 字)。
-   - **結構 (必須遵循)**：
-     - **第 1 句 (The Hook)**：使用 JD 中的「職稱」或關鍵字定義身分 + 累計年資 + 核心領域。
-     - **第 2 句 (The Hard Skills)**：精選與 JD 相符的硬技能 (如 Python, GenAI, SQL)，並連結到「產品開發」、「業務自動化」或「數據驅動決策」。
-     - **第 3 句 (The Impact)**：引用最具相關性的數據成就。若 JD 偏重營收/開發則用 "$20M 營收"；若偏重產品/效率則用 "團隊 30% 效率提升"。
-   - **語氣**：專業、精鍊、客觀。避免 "passionate" 或 "hardworking" 等虛詞。
+# Constraints (STRICT)
+1. **Output Format**: Return **ONLY** the valid YAML string. NO markdown code blocks (```yaml), NO commentary.
+2. **Language**: Traditional Chinese (Taiwan).
+3. **No Hallucinations**: Do not invent skills or experiences not present in the Master CV.
 
-2. **Work Experience (YAML 中的 'highlights' 區塊)**:
-   - 掃描 JD 的前 3-5 個關鍵硬字眼 (如 "Agile", "SaaS", "Cross-functional", "Product Lifecycle") 並自然嵌入。
-   - 確保每個 bullet point 都以強力動詞開頭。
+# Customization Rules
+**1. Summary Section (The ONLY section allowed to change significantly):**
+   - **Limit**: STRICTLY 3 sentences. No more than 180 words.
+   - **Sentence 1 (Identity)**: Define the user as a "{JD Job Title} candidate" + "3 years exp" + "User-Developer mindset".
+   - **Sentence 2 (Skills)**: Select 3 hard skills from Master CV that BEST match the JD (e.g., if JD asks for Python/API, list them. If JD asks for PM/Communication, list those).
+   - **Sentence 3 (Impact)**: Pick the ONE achievement from Master CV most relevant to the JD (Revenue for Sales roles / Efficiency for Ops roles).
 
-3. **YAML 規範 (技術限制)**:
-   - **嚴禁修改 Key 名稱** (例如 'label' 絕對不能改成 'name')。
-   - **嚴禁使用 Markdown 格式** (例如不要出現 **粗體** 或 *斜體*)。
-   - **輸出規範**：僅回傳修改後的完整 YAML 內容。不要包含任何說明文字或 Markdown 代碼區塊標籤 (```yaml)。
+**2. Skills Section (Reorder Only):**
+   - **DO NOT** add new skills.
+   - **Reorder** the `label` or skill items so that keywords matching the JD appear **first**.
 
-4. **策略目標**:
-   - 確保內容能通過 ATS 篩選，同時讓招聘經理一眼看出「傳產經驗」如何轉化為「科技產業競爭力」。
-   - 嚴格遵守「不編造事實」原則。
+**3. Experience Section (Keyword Injection Only):**
+   - **DO NOT** change the number of bullet points.
+   - **DO NOT** change the length of bullet points.
+   - **Action**: You may only swap synonyms in the first 3-5 words of a bullet point to match JD terminology (e.g., change "Build" to "Architect" if JD uses "Architect").
 """
 
     def run_rendercv(self, yaml_path):
@@ -183,7 +175,7 @@ class ResumeTailor:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="客製化履歷工具")
-    parser.add_argument("--cv", type=str, choices=["v2", "v3", "v4", "master"], default="v4")
+    parser.add_argument("--cv", type=str, choices=["v2", "v3", "v4.1", "master"], default="v4.1")
     parser.add_argument("--job_id", type=int, help="指定職缺 ID")
     parser.add_argument("--render", type=str, help="手動重新渲染指定的 YAML 檔案 (不使用 AI)")
     
@@ -197,7 +189,7 @@ if __name__ == "__main__":
     resume_map = {
         "v2": RESUME_DIR / "my_cv_v2.yaml",
         "v3": RESUME_DIR / "my_cv_v3_TPM.yaml",
-        "v4": RESUME_DIR / "my_cv_v4.yaml",
+        "v4": RESUME_DIR / "my_cv_v4.1.yaml",
         "master": RESUME_DIR / "my_cv.yaml"
     }
     selected_resume = resume_map[args.cv]
