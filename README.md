@@ -57,8 +57,8 @@ graph TD
     ```
 2.  **設定環境**:
     ```bash
-    python -m venv gemini-agent
-    source gemini-agent/bin/activate  # Windows: .\gemini-agent\Scripts\activate
+    python -m venv .venv
+    source .venv/bin/activate  # Windows: .\.venv\Scripts\activate
     pip install -r requirements.txt
     ```
 3.  **組態設定**:
@@ -88,10 +88,12 @@ graph TD
 
 4.  **AI 履歷客製化**
     - **位置**：`python workflow/4_run_resume_tailor.py`
-    - **說明**：調用 Gemini 2.5 Pro（可自訂），根據最高分職缺的 JD 自動優化履歷內容，並透過 RenderCV 生成 PDF。
+    - **說明**：調用 Gemini 2.5 Flash（可自訂），根據最高分職缺的 JD 自動優化履歷內容並輸出為 YAML。使用者可手動修改 YAML 後進行批次渲染。
     - **參數**：
-        - `--cv [v2/v3/v4]`：指定使用的 Master CV 版本（預設 v4）。
-        - `--render [YAML路徑]`：僅執行 PDF 渲染功能。
+        - `--cv [v2/v3/v4.2/master]`：指定使用的 Master CV 版本（預設 v4.2）。
+        - `--job_id [資料庫職缺ID]"`：手動指定要客製化的職缺並生成 YAML 檔案。
+        - `--render [YAML路徑]`：手動渲染指定的 YAML 檔案為 PDF。
+        - `--render-all`：渲染 `output/customized` 目錄下所有的 YAML 檔案為 PDF。
 
 5.  **市場洞察分析**
     - **位置**：`python workflow/5_run_report.py`
@@ -106,10 +108,17 @@ graph TD
 Job_Hunter/
 ├── backend/
 │   ├── core/           # 資料庫與配置邏輯
-│   ├── logic/          # 爬蟲、評分與 AI 客製化邏輯
+│   ├── logic/          # 核心業務邏輯
+│   │   ├── analyzer/   # 職缺評分與分析
+│   │   ├── parser/     # HTML 解析與資料清洗
+│   │   ├── resume/     # 履歷客製化與渲染邏輯
+│   │   └── scraper/    # 各平台爬蟲實現
 │   └── data/           # 職缺資料庫與 JSON 封存
 ├── workflow/           # 順序執行管線腳本 (1-5)
-├── output/             # 生成的客製化履歷與市場報告
+├── output/             # 生成結果
+│   ├── customized/     # AI 生成的客製化 YAML 履歷 (待手動調整)
+│   ├── resumes/        # 最終渲染的 PDF 履歷
+│   └── reports/        # 市場分析報告
 └── requirements.txt    # 專案依賴項目
 ```
 

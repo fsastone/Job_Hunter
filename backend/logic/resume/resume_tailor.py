@@ -10,16 +10,21 @@ from dotenv import load_dotenv
 
 # 設定路徑與環境
 CURRENT_DIR = Path(__file__).parent.absolute()
-BACKEND_DIR = CURRENT_DIR.parent
+LOGIC_DIR = CURRENT_DIR.parent
+BACKEND_DIR = LOGIC_DIR.parent
+PROJECT_ROOT = BACKEND_DIR.parent
+
 if str(BACKEND_DIR) not in sys.path:
     sys.path.append(str(BACKEND_DIR))
 
-load_dotenv(BACKEND_DIR.parent / ".env")
+load_dotenv(PROJECT_ROOT / ".env")
 
-# 核心工作目錄：backend/resume_factory
+# 核心工作目錄：backend/logic/resume
 RESUME_DIR = CURRENT_DIR
-# 最終存放目錄：D:/Dev/Job_Hunter/output/resumes
-OUTPUT_BASE = BACKEND_DIR.parent / "output" / "resumes"
+# YAML 暫存目錄
+CUSTOMIZED_YAML_DIR = PROJECT_ROOT / "output" / "customized"
+# 最終 PDF 存放目錄
+OUTPUT_BASE = PROJECT_ROOT / "output" / "resumes"
 
 class ResumeTailor:
     def __init__(self, api_key=None, master_cv_path=None):
@@ -29,6 +34,7 @@ class ResumeTailor:
             self.client = genai.Client(api_key=api_key)
         else:
             self.client = None
+        CUSTOMIZED_YAML_DIR.mkdir(parents=True, exist_ok=True)
         OUTPUT_BASE.mkdir(parents=True, exist_ok=True)
 
     def _sanitize_filename(self, text, max_len=20):
@@ -66,7 +72,7 @@ Adapt the provided `Master CV (YAML)` to align with the `Target JD`.
 # Customization Rules
 **1. Summary Section (The ONLY section allowed to change significantly):**
    - **Limit**: STRICTLY 3 sentences. No more than 180 words.
-   - **Sentence 1 (Identity)**: Define the user as a "{JD Job Title} candidate" + "3 years exp" + "User-Developer mindset".
+   - **Sentence 1 (Identity)**: Define the user as a "{{JD Job Title}} candidate" + "3 years exp" + "User-Developer mindset".
    - **Sentence 2 (Skills)**: Select 3 hard skills from Master CV that BEST match the JD (e.g., if JD asks for Python/API, list them. If JD asks for PM/Communication, list those).
    - **Sentence 3 (Impact)**: Pick the ONE achievement from Master CV most relevant to the JD (Revenue for Sales roles / Efficiency for Ops roles).
 
@@ -135,6 +141,21 @@ Adapt the provided `Master CV (YAML)` to align with the `Target JD`.
                     print(f"  - {f.relative_to(render_out)}")
             return False
 
+    def render_all_yamls(self):
+        """搜尋 CUSTOMIZED_YAML_DIR 下所有的 YAML 檔案並進行渲染"""
+        yaml_files = list(CUSTOMIZED_YAML_DIR.glob("*.yaml"))
+        if not yaml_files:
+            print(f"[Info] 在 {CUSTOMIZED_YAML_DIR} 找不到任何 YAML 檔案。")
+            return
+
+        print(f"[Info] 找到 {len(yaml_files)} 個 YAML 檔案，準備開始渲染...")
+        success_count = 0
+        for yaml_path in yaml_files:
+            if self.run_rendercv(yaml_path):
+                success_count += 1
+        
+        print(f"[Finished] 渲染完成。成功: {success_count}/{len(yaml_files)}")
+
     def tailor(self, job_data, cv_version):
         if not self.master_cv_path or not self.client:
             print("[Error] 缺少 Master CV 或 API Key，無法執行 AI 客製化。")
@@ -143,18 +164,20 @@ Adapt the provided `Master CV (YAML)` to align with the `Target JD`.
         with open(self.master_cv_path, 'r', encoding='utf-8') as f:
             master_cv_content = f.read()
 
-        print(f"[AI] 正在為 {job_data.get('company')} 生成客製化內容...")
+        print(f"[AI] 正在為 {job_data.get('company')} 生成客製化 YAML 內容...")
         prompt = self._prepare_prompt(master_cv_content, job_data)
         
         try:
             response = self.client.models.generate_content(model=self.model_id, contents=prompt)
             tailored_yaml = response.text.strip()
-            if tailored_yaml.startswith("```"):
-                lines = tailored_yaml.split("\n")
-                if lines[0].startswith("```"): lines = lines[1:]
-                if lines[-1].startswith("```"): lines = lines[:-1]
-                tailored_yaml = "\n".join(lines)
-            tailored_yaml = tailored_yaml.replace("**", "")
+            
+            # 強力清理：只保留 cv: 之後的內容，並移除可能存在的 markdown 標籤
+            if "cv:" in tailored_yaml:
+                tailored_yaml = tailored_yaml[tailored_yaml.find("cv:"):]
+            
+            # 移除所有 ``` 標籤
+            tailored_yaml = re.sub(r'```[a-z]*', '', tailored_yaml).strip()
+            
         except Exception as e:
             print(f"[Error] AI 生成失敗: {e}")
             return
@@ -164,38 +187,43 @@ Adapt the provided `Master CV (YAML)` to align with the `Target JD`.
         title_clean = self._sanitize_filename(job_data.get('title', 'Job'))
         file_prefix = f"CV_{company_clean}_{title_clean}_{cv_version}"
         
-        # 直接把 YAML 產在最終 output 資料夾，方便使用者修改
-        final_yaml_path = OUTPUT_BASE / f"{file_prefix}.yaml"
+        # 直接把 YAML 產在 customized 資料夾，供使用者手動修改
+        final_yaml_path = CUSTOMIZED_YAML_DIR / f"{file_prefix}.yaml"
         with open(final_yaml_path, 'w', encoding='utf-8') as f:
             f.write(tailored_yaml)
         
-        print(f"[Info] 已生成客製化 YAML: {final_yaml_path}")
-        # 渲染此 YAML
-        self.run_rendercv(final_yaml_path)
+        print(f"[Success] 客製化 YAML 已生成: {final_yaml_path}")
+        print(f"[Info] 請手動檢查與修改後，執行 --render-all 進行渲染。")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="客製化履歷工具")
-    parser.add_argument("--cv", type=str, choices=["v2", "v3", "v4.1", "master"], default="v4.1")
+    parser.add_argument("--cv", type=str, choices=["v2", "v3", "v4.2", "master"], default="v4.2")
     parser.add_argument("--job_id", type=int, help="指定職缺 ID")
     parser.add_argument("--render", type=str, help="手動重新渲染指定的 YAML 檔案 (不使用 AI)")
+    parser.add_argument("--render-all", action="store_true", help="渲染 output/customized 目錄下所有的 YAML 檔案")
     
     args = parser.parse_args()
 
+    tailor = ResumeTailor(api_key=os.getenv("GEMINI_API_KEY"))
+
+    if args.render_all:
+        tailor.render_all_yamls()
+        sys.exit(0)
+
     if args.render:
-        tailor = ResumeTailor()
         tailor.run_rendercv(args.render)
         sys.exit(0)
 
     resume_map = {
         "v2": RESUME_DIR / "my_cv_v2.yaml",
         "v3": RESUME_DIR / "my_cv_v3_TPM.yaml",
-        "v4": RESUME_DIR / "my_cv_v4.1.yaml",
+        "v4.2": RESUME_DIR / "my_cv_v4.2.yaml",
         "master": RESUME_DIR / "my_cv.yaml"
     }
     selected_resume = resume_map[args.cv]
     api_key = os.getenv("GEMINI_API_KEY")
 
-    from database import get_db_connection
+    from core.database import get_db_connection
     conn = get_db_connection()
     cursor = conn.cursor()
     if args.job_id:
