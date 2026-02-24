@@ -16,12 +16,15 @@ from backend.logic.scraper.cakeresume_scraper import JobDetailScraper
 def get_target_jobs(limit=3):
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("""
-        SELECT id, url, company, title FROM jobs 
-        WHERE is_high_value = 1 AND is_detailed_scraped = 0 
-        ORDER BY final_score DESC 
-        LIMIT ?
-    """, (limit,))
+    
+    query = "SELECT id, url, company, title FROM jobs WHERE is_high_value = 1 AND is_detailed_scraped = 0 ORDER BY final_score DESC"
+    params = []
+    
+    if limit > 0:
+        query += " LIMIT ?"
+        params.append(limit)
+        
+    cursor.execute(query, params)
     jobs = [dict(row) for row in cursor.fetchall()]
     conn.close()
     return jobs
@@ -38,7 +41,7 @@ def reset_job_status(ids):
 
 async def main():
     parser = argparse.ArgumentParser(description="深度掃描職缺詳情")
-    parser.add_argument("--limit", type=int, default=3, help="本次抓取的數量限制")
+    parser.add_argument("--limit", type=int, default=0, help="本次抓取的數量限制 (0 或負數代表不限制)")
     parser.add_argument("--reset_ids", type=str, help="強制重置指定的 ID (逗號分隔)，例如: 7,13,14")
     parser.add_argument("--reset_high_value", action="store_true", help="重置所有高價值職缺的掃描狀態以進行重新抓取")
     args = parser.parse_args()

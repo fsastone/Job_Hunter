@@ -71,23 +71,23 @@ graph TD
 請依序執行以下腳本，或根據需求選擇特定階段：
 
 1.  **市場初探**
-    - **位置**：`python workflow/1_run_market_study.py`
+    - **位置**：`python workflow/1_list.py`
     - **說明**：自動抓取 CakeResume 上的職缺清單。預設抓取特定關鍵字（如："TPM"）的前 4 頁資料並儲存為原始 JSON。
 
 2.  **資料過濾與同步**
-    - **位置**：`python workflow/2_run_filter.py`
+    - **位置**：`python workflow/2_filter.py`
     - **說明**：資料同步與加權評分。將 JSON 匯入 SQLite，執行自動清理過期職缺，並根據企業規模、外商關鍵字與薪資進行價值評分。
 
 3.  **深度掃描**
-    - **位置**：`python workflow/3_run_deep_scan.py`
+    - **位置**：`python workflow/3_deep.py`
     - **說明**：針對評分最高且尚未掃描的職缺，深入抓取詳細的 JD 與任職要求。
     - **參數**：
-        - `--limit [數字]`：限制本次抓取的數量（預設 3 筆），避免觸發反爬蟲機制。
+        - `--limit [數字]`：限制本次抓取的數量（預設 0 代表抓取所有符合條件的職缺），避免觸發反爬蟲機制。
         - `--reset_ids [ID1,ID2]`：強制重置指定職缺 ID 的掃描狀態。
         - `--reset_high_value`：重置所有高價值職缺的狀態以重新抓取細節。
 
 4.  **AI 履歷客製化**
-    - **位置**：`python workflow/4_run_resume_tailor.py`
+    - **位置**：`python workflow/4_tailor.py`
     - **說明**：調用 Gemini 2.5 Flash（可自訂），根據最高分職缺的 JD 自動優化履歷內容並輸出為 YAML。使用者可手動修改 YAML 後進行批次渲染。
     - **參數**：
         - `--cv [v2/v3/v4.2/master]`：指定使用的 Master CV 版本（預設 v4.2）。
@@ -96,7 +96,7 @@ graph TD
         - `--render-all`：渲染 `output/customized` 目錄下所有的 YAML 檔案為 PDF。
 
 5.  **市場洞察分析**
-    - **位置**：`python workflow/5_run_report.py`
+    - **位置**：`python workflow/5_report.py`
     - **說明**：彙整所有已掃描的高價值職缺，由 AI 生成包含「技能缺口分析」、「關鍵字建議」與「面試策略」的繁體中文報告。
     - **參數**：
         - `--cv [版本]`：指定對比的個人履歷版本。
