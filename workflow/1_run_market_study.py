@@ -14,8 +14,8 @@ from backend.logic.scraper.cakeresume_scraper import CakeResumeScraper
 async def main():
     scraper = CakeResumeScraper()
     # 這裡可以根據需要調整關鍵字
-    keywords = ["TPM"]
-    #keywords = ["Technical Program Manager", "TPM", "AI Manager", "Project Manager", "AI Architect", "Fintech"]
+    #keywords = ["TPM"]
+    keywords = ["Technical Program Manager", "TPM", "AI Manager", "Project Manager", "AI Architect", "Fintech", "AI 架構"]
     for kw in keywords:
         print(f"[List_Scan] 正在抓取關鍵字: {kw}")
         await scraper.scrape_jobs(kw, pages=4) # 調整每個關鍵字爬蟲頁數

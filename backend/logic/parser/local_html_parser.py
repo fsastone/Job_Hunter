@@ -27,9 +27,9 @@ class LocalHTMLParser:
         
         # 識別 CakeResume
         if "cake.me" in html_content or "cakeresume" in html_content:
-            if soup.find("div", class_=lambda x: x and "JobSearchItem_container" in x):
+            if soup.find("div", class_=lambda x: x and "JobSearchItem" in x and "container" in x):
                 return "CakeResume_List"
-            if soup.find("div", class_=lambda x: x and "JobDescription_descriptionSection" in x):
+            if soup.find("div", class_=lambda x: x and ("JobDescription" in x or "ContentSection" in x)):
                 return "CakeResume_Detail"
         
         # 識別 104 (預留)
@@ -42,11 +42,11 @@ class LocalHTMLParser:
         """解析 CakeResume 搜尋結果列表頁"""
         jobs = []
         # 使用 fuzzy match 找出職缺卡片
-        cards = soup.find_all("div", class_=lambda x: x and "JobSearchItem_container" in x)
+        cards = soup.find_all("div", class_=lambda x: x and "JobSearchItem" in x and "container" in x)
         
         for card in cards:
-            title_el = card.find("a", class_=lambda x: x and "JobSearchItem_jobTitle" in x)
-            company_el = card.find("a", class_=lambda x: x and "JobSearchItem_companyName" in x)
+            title_el = card.find("a", class_=lambda x: x and "JobSearchItem" in x and "jobTitle" in x)
+            company_el = card.find("a", class_=lambda x: x and "JobSearchItem" in x and "companyName" in x)
             
             if not title_el: continue
             
@@ -82,12 +82,16 @@ class LocalHTMLParser:
             "tags": ""
         }
         
-        desc_section = soup.find("div", class_=lambda x: x and "JobDescription_descriptionSection" in x)
+        # 嘗試多個可能的描述區塊
+        desc_section = soup.find("div", class_=lambda x: x and "JobDescription" in x and ("descriptionSection" in x or "jobDescription" in x or "container" in x))
+        if not desc_section:
+            desc_section = soup.find("div", class_=lambda x: x and "ContentSection" in x and "contentSection" in x)
+            
         if desc_section:
             details["description"] = desc_section.get_text(separator="\n", strip=True)
             
         # 提取標籤
-        tag_elements = soup.find_all("div", class_=lambda x: x and "JobDescription_label" in x)
+        tag_elements = soup.find_all("div", class_=lambda x: x and ("JobDescription" in x or "Tag" in x) and ("label" in x or "tag" in x))
         details["tags"] = ",".join([t.get_text(strip=True) for t in tag_elements])
         
         # 嘗試找出網址 (SingleFile 通常會存放在 meta content-location)

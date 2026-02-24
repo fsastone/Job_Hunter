@@ -129,7 +129,7 @@ class CakeResumeScraper:
                     await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
                     
                     # 等待職缺卡片出現
-                    job_card_selector = 'div[class*="JobSearchItem_container"]'
+                    job_card_selector = 'div[class*="JobSearchItem"][class*="container"]'
                     await page.wait_for_selector(job_card_selector, timeout=10000)
                     
                     cards = await page.query_selector_all(job_card_selector)
@@ -137,8 +137,8 @@ class CakeResumeScraper:
                     
                     for card in cards:
                         # 擷取各項欄位
-                        title_el = await card.query_selector('a[class*="JobSearchItem_jobTitle"]')
-                        company_el = await card.query_selector('a[class*="JobSearchItem_companyName"]')
+                        title_el = await card.query_selector('a[class*="JobSearchItem"][class*="jobTitle"]')
+                        company_el = await card.query_selector('a[class*="JobSearchItem"][class*="companyName"]')
                         
                         title = await title_el.inner_text() if title_el else ""
                         link = await title_el.get_attribute("href") if title_el else ""
@@ -152,14 +152,14 @@ class CakeResumeScraper:
                         location = ""
                         
                         # 獲取所有訊息項目
-                        info_items = await card.query_selector_all('[class*="InlineMessage_inlineMessage"]')
+                        info_items = await card.query_selector_all('[class*="InlineMessage"][class*="inlineMessage"]')
                         for item in info_items:
                             # 檢查圖標類型
                             icon = await item.query_selector('i')
                             if not icon: continue
                             
                             icon_class = await icon.get_attribute("class")
-                            label_el = await item.query_selector('[class*="InlineMessage_label"]')
+                            label_el = await item.query_selector('[class*="InlineMessage"][class*="label"]')
                             if not label_el: continue
                             
                             label_text = await label_el.inner_text()
@@ -171,14 +171,14 @@ class CakeResumeScraper:
 
                         # 找更新時間
                         update_info = ""
-                        footer_el = await card.query_selector('[class*="JobSearchItem_footer"]')
+                        footer_el = await card.query_selector('[class*="JobSearchItem"][class*="footer"]')
                         if footer_el:
                             update_info = await footer_el.inner_text()
                         else:
                             # 嘗試找活躍時間圖標
                             active_icon = await card.query_selector('.fa-signal-strong')
                             if active_icon:
-                                update_info = await card.evaluate('(icon) => icon.closest("[class*=\'InlineMessage_inlineMessage\']").querySelector("[class*=\'InlineMessage_label\']").innerText', active_icon)
+                                update_info = await card.evaluate('(icon) => icon.closest("[class*=\'InlineMessage\'][class*=\'inlineMessage\']").querySelector("[class*=\'InlineMessage\'][class*=\'label\']").innerText', active_icon)
 
                         # 清洗薪資
                         parsed_salary = self._parse_salary(salary)
@@ -323,11 +323,11 @@ class JobDetailScraper:
                 # CakeResume 的新結構：
                 # 1. 嘗試捉取主描述區塊
                 desc_selectors = [
-                    '[class*="JobDescription_jobDescription"]',
-                    '[class*="JobDescription_descriptionSection"]',
+                    '[class*="JobDescription"][class*="jobDescription"]',
+                    '[class*="JobDescription"][class*="descriptionSection"]',
                     '#job-description',
                     '.job-description',
-                    'div[class*="JobDescription_container"]'
+                    'div[class*="JobDescription"][class*="container"]'
                 ]
                 
                 for sel in desc_selectors:
@@ -337,10 +337,9 @@ class JobDetailScraper:
                         break
 
                 # 2. 嘗試捉取標籤 (Tags)
-                # 可能的 selector: [class*="JobDescription_label"], [class*="Tag_tag"]
                 tag_selectors = [
-                    '[class*="JobDescription_label"]',
-                    '[class*="Tag_tag"]',
+                    '[class*="JobDescription"][class*="label"]',
+                    '[class*="Tag"][class*="tag"]',
                     '.job-label'
                 ]
                 tags = []
@@ -354,14 +353,13 @@ class JobDetailScraper:
                 details["tags"] = ",".join(tags)
 
                 # 3. 針對 "Requirements" 進行捉取
-                # CakeResume 現在常使用 ContentSection_contentSection__ELRlG
-                sections = await page.query_selector_all('[class*="ContentSection_contentSection"]')
+                sections = await page.query_selector_all('[class*="ContentSection"][class*="contentSection"]')
                 for section in sections:
-                    title_el = await section.query_selector('[class*="ContentSection_title"]')
+                    title_el = await section.query_selector('[class*="ContentSection"][class*="title"]')
                     if title_el:
                         title_text = await title_el.inner_text()
                         if any(kw in title_text for kw in ["需求", "Requirement", "條件", "Qualification"]):
-                            content_el = await section.query_selector('[class*="ContentSection_content"]')
+                            content_el = await section.query_selector('[class*="ContentSection"][class*="content"]')
                             if content_el:
                                 details["requirements"] = self._clean_text(await content_el.inner_text())
                             else:
