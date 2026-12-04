@@ -1,0 +1,587 @@
+"""
+Bilingual Master Resume Bank Manager, 104 Plain-Text Compiler & Application Snapshot Store.
+
+Key design guarantees:
+1. Immutable Preset IDs (`preset_key`): Display names (`name`) can be freely renamed
+   in the UI without ever breaking ZH <-> EN pairing.
+2. Fallback Pairing Context: Switching to EN when a ZH preset has no EN match loads
+   the default EN preset while preserving `target_pair_id` so exporting/saving can
+   bind the new EN preset directly to that exact ID.
+3. 104 Plain-Text Compiler: Strips all Markdown syntax (`**bold**`, `[text](url)`)
+   and generates clean per-section copyable text for 104's native resume fields.
+4. Paired Application Snapshots: Reuses same-day `YYYY-MM-DD_{company}_{role}` folder
+   for ZH & EN exports and records `lang` + `preset_id` in SQLite.
+"""
+
+from __future__ import annotations
+
+import copy
+import re
+import shutil
+import sys
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import yaml
+
+CURRENT_DIR = Path(__file__).resolve().parent
+BACKEND_DIR = CURRENT_DIR.parent.parent
+PROJECT_ROOT = BACKEND_DIR.parent
+MASTER_BANK_ZH_PATH = CURRENT_DIR / "master_bank.yaml"
+MASTER_BANK_EN_PATH = CURRENT_DIR / "master_bank_en.yaml"
+APPLICATIONS_DIR = PROJECT_ROOT / "output" / "applications"
+
+
+def get_bank_path(lang: str = "zh") -> Path:
+    return MASTER_BANK_EN_PATH if lang == "en" else MASTER_BANK_ZH_PATH
+
+
+def load_master_bank(lang: str = "zh", bank_path: Optional[Path] = None) -> Dict[str, Any]:
+    path = bank_path or get_bank_path(lang)
+    with open(path, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def save_master_bank(bank_data: Dict[str, Any], lang: str = "zh", bank_path: Optional[Path] = None) -> None:
+    path = bank_path or get_bank_path(lang)
+    with open(path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(bank_data, f, allow_unicode=True, sort_keys=False, width=1000)
+
+
+def get_paired_preset_info(preset_id: str, from_lang: str) -> Dict[str, Any]:
+    """Check whether the opposite-language bank has a matching preset_id."""
+    other_lang = "en" if from_lang == "zh" else "zh"
+    other_path = get_bank_path(other_lang)
+    if not other_path.exists():
+        return {"has_pair": False, "other_lang": other_lang, "other_name": ""}
+    other_bank = load_master_bank(other_lang)
+    other_presets = other_bank.get("presets", {})
+    if preset_id in other_presets:
+        return {
+            "has_pair": True,
+            "other_lang": other_lang,
+            "other_name": other_presets[preset_id].get("name", preset_id),
+        }
+    return {"has_pair": False, "other_lang": other_lang, "other_name": ""}
+
+
+def build_workspace_state(
+    bank: Dict[str, Any],
+    lang: str = "zh",
+    preset_key: Optional[str] = None,
+    target_pair_id: Optional[str] = None,
+    target_pair_name: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Build an editable workspace payload for Resume Studio from a preset.
+    If `preset_key` does not exist in this language's bank, falls back to the
+    bank's `default_preset` while preserving `target_pair_id` for seamless pairing.
+    """
+    presets = bank.get("presets", {})
+    default_key = bank.get("default_preset") or next(iter(presets.keys()))
+
+    is_fallback = False
+    fallback_source = None
+    resolved_target_id = target_pair_id
+    resolved_target_name = target_pair_name
+
+    if preset_key and preset_key in presets:
+        key = preset_key
+        resolved_target_id = None
+        resolved_target_name = None
+    elif preset_key and preset_key not in presets:
+        # Fallback to default template while keeping the intended pairing ID
+        key = default_key
+        is_fallback = True
+        fallback_source = default_key
+        resolved_target_id = target_pair_id or preset_key
+        if not resolved_target_name:
+            other_lang = "zh" if lang == "en" else "en"
+            try:
+                other_bank = load_master_bank(other_lang)
+                resolved_target_name = other_bank.get("presets", {}).get(resolved_target_id, {}).get("name", resolved_target_id)
+            except Exception:
+                resolved_target_name = resolved_target_id
+    else:
+        key = default_key
+
+    preset = presets[key]
+
+    # Map groups by id
+    group_map = {g["id"]: copy.deepcopy(g) for g in bank.get("experience_groups", [])}
+    enabled_hl_list = preset.get("enabled_highlights", [])
+    enabled_hl_set = set(enabled_hl_list)
+    hl_rank = {hid: idx for idx, hid in enumerate(enabled_hl_list)}
+
+    ordered_groups: List[Dict[str, Any]] = []
+    seen_groups = set()
+    for gid in preset.get("group_order", []):
+        if gid in group_map:
+            seen_groups.add(gid)
+            g = group_map[gid]
+            hls = g.get("highlights", [])
+            for idx, h in enumerate(hls):
+                h["enabled"] = h["id"] in enabled_hl_set
+                h["_orig_idx"] = idx
+            hls.sort(key=lambda h: (0, hl_rank[h["id"]]) if h["id"] in hl_rank else (1, h["_orig_idx"]))
+            for h in hls:
+                h.pop("_orig_idx", None)
+            g["enabled"] = any(h["enabled"] for h in hls)
+            ordered_groups.append(g)
+
+    for g in bank.get("experience_groups", []):
+        if g["id"] not in seen_groups:
+            gc = copy.deepcopy(g)
+            gc["enabled"] = False
+            for h in gc.get("highlights", []):
+                h["enabled"] = False
+            ordered_groups.append(gc)
+
+    # Leadership items ordered by preset
+    lead_map = {item["id"]: copy.deepcopy(item) for item in bank.get("leadership_items", [])}
+    enabled_lead_list = preset.get("enabled_leadership", [])
+    ordered_leadership: List[Dict[str, Any]] = []
+    seen_leads = set()
+    for lid in enabled_lead_list:
+        if lid in lead_map:
+            seen_leads.add(lid)
+            item = lead_map[lid]
+            item["enabled"] = True
+            ordered_leadership.append(item)
+    for item in bank.get("leadership_items", []):
+        if item["id"] not in seen_leads:
+            ic = copy.deepcopy(item)
+            ic["enabled"] = False
+            ordered_leadership.append(ic)
+
+    summary_id = preset.get("summary_id", next(iter(bank.get("summaries", {}).keys()), "default"))
+    summary_text = bank.get("summaries", {}).get(summary_id, {}).get("text", "")
+
+    pair_info = get_paired_preset_info(resolved_target_id or key, lang)
+
+    return {
+        "lang": lang,
+        "preset_key": key,
+        "preset_name": preset.get("name", key),
+        "is_fallback": is_fallback,
+        "fallback_source": fallback_source,
+        "target_pair_id": resolved_target_id,
+        "target_pair_name": resolved_target_name,
+        "pair_info": pair_info,
+        "profile": copy.deepcopy(bank.get("profile", {})),
+        "summary_id": summary_id,
+        "summary_text": summary_text,
+        "experience_header": copy.deepcopy(bank.get("experience_header", {})),
+        "experience_groups": ordered_groups,
+        "leadership_items": ordered_leadership,
+        "skills": {
+            "tech_skills": preset.get("tech_skills", ""),
+            "certifications": bank.get("skills", {}).get("certifications", ""),
+            "languages": bank.get("skills", {}).get("languages", ""),
+        },
+        "education": copy.deepcopy(bank.get("education", [])),
+        "design": copy.deepcopy(bank.get("design", {})),
+        "locale": copy.deepcopy(bank.get("locale", {"language": "english"})),
+    }
+
+
+def compile_state_to_rendercv_yaml(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Compile workspace state into a strictly valid RenderCV v2.6 YAML dict (ZH or EN)."""
+    lang = state.get("lang", "zh")
+    profile = state.get("profile", {})
+    exp_header = state.get("experience_header", {})
+
+    if lang == "en":
+        sec_summary = "Summary"
+        sec_exp = "Experience"
+        sec_lead = "Projects & Leadership"
+        sec_skills = "Skills"
+        sec_edu = "Education"
+        lbl_tech = "Technical Skills"
+        lbl_cert = "Certifications"
+        lbl_lang = "Languages"
+    else:
+        sec_summary = "摘要介紹"
+        sec_exp = "工作經歷"
+        sec_lead = "技術專案／組織領導"
+        sec_skills = "專業技能"
+        sec_edu = "教育背景"
+        lbl_tech = "技術技能 "
+        lbl_cert = "專業認證 "
+        lbl_lang = "語言能力 "
+
+    work_entries: List[Dict[str, Any]] = [
+        {
+            "name": exp_header.get("company", ""),
+            "start_date": exp_header.get("start_date", ""),
+            "end_date": exp_header.get("end_date", ""),
+        },
+        {
+            "name": exp_header.get("role", ""),
+            "location": exp_header.get("location", ""),
+        },
+    ]
+
+    group_idx = 1
+    for grp in state.get("experience_groups", []):
+        if not grp.get("enabled", True):
+            continue
+        active_hls = [
+            h["text"].strip()
+            for h in grp.get("highlights", [])
+            if h.get("enabled", True) and h.get("text", "").strip()
+        ]
+        if not active_hls:
+            continue
+        clean_title = re.sub(r"^\d+\.\s*", "", grp.get("title", "").strip())
+        work_entries.append(
+            {
+                "name": f"{group_idx}. {clean_title}",
+                "highlights": active_hls,
+            }
+        )
+        group_idx += 1
+
+    leadership_entries = [
+        {"bullet": item["text"].strip()}
+        for item in state.get("leadership_items", [])
+        if item.get("enabled", True) and item.get("text", "").strip()
+    ]
+
+    skills = state.get("skills", {})
+    skill_entries = []
+    if skills.get("tech_skills", "").strip():
+        skill_entries.append({"label": lbl_tech, "details": skills["tech_skills"].strip()})
+    if skills.get("certifications", "").strip():
+        skill_entries.append({"label": lbl_cert, "details": skills["certifications"].strip()})
+    if skills.get("languages", "").strip():
+        skill_entries.append({"label": lbl_lang, "details": skills["languages"].strip()})
+
+    sections: Dict[str, Any] = {}
+    if state.get("summary_text", "").strip():
+        sections[sec_summary] = [state["summary_text"].strip()]
+    sections[sec_exp] = work_entries
+    if leadership_entries:
+        sections[sec_lead] = leadership_entries
+    if skill_entries:
+        sections[sec_skills] = skill_entries
+    if state.get("education"):
+        sections[sec_edu] = state["education"]
+
+    cv_block: Dict[str, Any] = {
+        "name": profile.get("name", ""),
+        "location": profile.get("location", ""),
+        "email": profile.get("email", ""),
+        "phone": profile.get("phone", ""),
+        "social_networks": profile.get("social_networks", []),
+        "sections": sections,
+    }
+
+    return {
+        "cv": cv_block,
+        "design": copy.deepcopy(state.get("design", {})),
+        "locale": copy.deepcopy(state.get("locale", {"language": "english"})),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 104 Plain-Text Compiler (Zero Markdown)
+# ---------------------------------------------------------------------------
+def strip_markdown(text: str) -> str:
+    """Remove Markdown bold/italic/code/link syntax cleanly for 104 plain-text fields."""
+    if not text:
+        return ""
+    # Convert markdown links: [**Label**](url) or [Label](url) -> Label (url)
+    s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1 (\2)", text)
+    # Strip bold / italic / inline code markers
+    s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
+    s = re.sub(r"__([^_]+)__", r"\1", s)
+    s = re.sub(r"(?<!\w)\*([^*]+)\*(?!\w)", r"\1", s)
+    s = re.sub(r"`([^`]+)`", r"\1", s)
+    # Normalize redundant spaces around Chinese punctuation
+    s = re.sub(r"[ \t]+", " ", s).strip()
+    return s
+
+
+def compile_state_to_plain_text_104(state: Dict[str, Any]) -> Dict[str, str]:
+    """Compile workspace state into clean, Markdown-free plain text tailored for 104."""
+    summary = strip_markdown(state.get("summary_text", ""))
+
+    exp_blocks: List[str] = []
+    group_idx = 1
+    for grp in state.get("experience_groups", []):
+        if not grp.get("enabled", True):
+            continue
+        active_hls = [
+            strip_markdown(h.get("text", ""))
+            for h in grp.get("highlights", [])
+            if h.get("enabled", True) and h.get("text", "").strip()
+        ]
+        if not active_hls:
+            continue
+        clean_title = re.sub(r"^\d+\.\s*", "", strip_markdown(grp.get("title", "")))
+        lines = [f"{group_idx}. {clean_title}"] + [f"• {hl}" for hl in active_hls]
+        exp_blocks.append("\n".join(lines))
+        group_idx += 1
+    experience = "\n\n".join(exp_blocks)
+
+    lead_lines = [
+        f"• {strip_markdown(item.get('text', ''))}"
+        for item in state.get("leadership_items", [])
+        if item.get("enabled", True) and item.get("text", "").strip()
+    ]
+    leadership = "\n".join(lead_lines)
+
+    skills_obj = state.get("skills", {})
+    skill_lines: List[str] = []
+    is_en = state.get("lang") == "en"
+    if skills_obj.get("tech_skills", "").strip():
+        skill_lines.append(f"{'Technical Skills' if is_en else '技術技能'}：{strip_markdown(skills_obj['tech_skills'])}")
+    if skills_obj.get("certifications", "").strip():
+        skill_lines.append(f"{'Certifications' if is_en else '專業認證'}：{strip_markdown(skills_obj['certifications'])}")
+    if skills_obj.get("languages", "").strip():
+        skill_lines.append(f"{'Languages' if is_en else '語言能力'}：{strip_markdown(skills_obj['languages'])}")
+    skills_text = "\n".join(skill_lines)
+
+    full_parts = []
+    if summary:
+        full_parts.append(f"【{'Summary' if is_en else '個人簡介'}】\n{summary}")
+    if experience:
+        full_parts.append(f"【{'Experience' if is_en else '工作經歷'}】\n{experience}")
+    if leadership:
+        full_parts.append(f"【{'Projects & Leadership' if is_en else '技術專案／組織領導'}】\n{leadership}")
+    if skills_text:
+        full_parts.append(f"【{'Skills' if is_en else '專業技能'}】\n{skills_text}")
+
+    return {
+        "summary": summary,
+        "experience": experience,
+        "leadership": leadership,
+        "skills": skills_text,
+        "full_text": "\n\n".join(full_parts),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Bank Mutations: Save, Rename, Create/Bind Paired Preset
+# ---------------------------------------------------------------------------
+def _apply_state_items_to_bank(bank: Dict[str, Any], state: Dict[str, Any]) -> Tuple[List[str], List[str], List[str]]:
+    """Update shared text items in bank and return (group_order, enabled_highlights, enabled_leadership)."""
+    bank_groups = {g["id"]: g for g in bank.get("experience_groups", [])}
+    group_order: List[str] = []
+    enabled_highlights: List[str] = []
+
+    for g in state.get("experience_groups", []):
+        gid = g["id"]
+        if g.get("enabled", True):
+            group_order.append(gid)
+        if gid in bank_groups:
+            bank_groups[gid]["title"] = re.sub(r"^\d+\.\s*", "", g.get("title", "").strip())
+            bank_hl_map = {h["id"]: h for h in bank_groups[gid].get("highlights", [])}
+            for h in g.get("highlights", []):
+                if h.get("enabled", True):
+                    enabled_highlights.append(h["id"])
+                if h["id"] in bank_hl_map:
+                    bank_hl_map[h["id"]]["text"] = h.get("text", "")
+                else:
+                    bank_groups[gid].setdefault("highlights", []).append(
+                        {
+                            "id": h["id"],
+                            "priority": h.get("priority", 2),
+                            "tags": h.get("tags", []),
+                            "text": h.get("text", ""),
+                        }
+                    )
+
+    bank_leads = {item["id"]: item for item in bank.get("leadership_items", [])}
+    enabled_leadership: List[str] = []
+    for item in state.get("leadership_items", []):
+        if item.get("enabled", True):
+            enabled_leadership.append(item["id"])
+        if item["id"] in bank_leads:
+            bank_leads[item["id"]]["text"] = item.get("text", "")
+
+    if state.get("skills", {}).get("certifications"):
+        bank.setdefault("skills", {})["certifications"] = state["skills"]["certifications"]
+    if state.get("skills", {}).get("languages"):
+        bank.setdefault("skills", {})["languages"] = state["skills"]["languages"]
+    if state.get("design"):
+        bank["design"] = copy.deepcopy(state["design"])
+
+    return group_order, enabled_highlights, enabled_leadership
+
+
+def sync_state_back_to_bank(state: Dict[str, Any], lang: Optional[str] = None) -> Dict[str, Any]:
+    """Persist edited text/order/design from workspace state back into the language's bank."""
+    resolved_lang = lang or state.get("lang", "zh")
+    bank = load_master_bank(resolved_lang)
+    preset_key = state.get("preset_key") or bank.get("default_preset")
+
+    summary_id = state.get("summary_id", preset_key.lower())
+    if summary_id in bank.get("summaries", {}):
+        bank["summaries"][summary_id]["text"] = state.get("summary_text", "")
+    else:
+        bank.setdefault("summaries", {})[summary_id] = {
+            "label": state.get("preset_name", preset_key),
+            "text": state.get("summary_text", ""),
+        }
+
+    group_order, enabled_highlights, enabled_leadership = _apply_state_items_to_bank(bank, state)
+
+    preset_entry = bank.setdefault("presets", {}).setdefault(
+        preset_key, {"name": state.get("preset_name", preset_key)}
+    )
+    preset_entry["summary_id"] = summary_id
+    preset_entry["group_order"] = group_order
+    preset_entry["enabled_highlights"] = enabled_highlights
+    preset_entry["enabled_leadership"] = enabled_leadership
+    preset_entry["tech_skills"] = state.get("skills", {}).get("tech_skills", "")
+
+    save_master_bank(bank, resolved_lang)
+    return bank
+
+
+def rename_preset(lang: str, preset_id: str, new_name: str) -> Dict[str, Any]:
+    """Rename a preset's display name WITHOUT modifying its immutable preset_id."""
+    clean_name = new_name.strip()
+    if not clean_name:
+        raise ValueError("角色名稱不可為空")
+    bank = load_master_bank(lang)
+    presets = bank.get("presets", {})
+    if preset_id not in presets:
+        raise KeyError(f"找不到角色預設 ID: {preset_id}")
+    presets[preset_id]["name"] = clean_name
+    save_master_bank(bank, lang)
+    return {"preset_id": preset_id, "name": clean_name, "lang": lang}
+
+
+def create_or_bind_preset(
+    state: Dict[str, Any],
+    new_name: str,
+    explicit_preset_id: Optional[str] = None,
+    lang: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Create a new role preset (during export) OR bind an EN preset to an existing
+    immutable ZH preset ID (`explicit_preset_id`).
+    """
+    resolved_lang = lang or state.get("lang", "zh")
+    clean_name = new_name.strip()
+    if not clean_name:
+        raise ValueError("請輸入新角色預設名稱")
+
+    bank = load_master_bank(resolved_lang)
+    presets = bank.setdefault("presets", {})
+
+    if explicit_preset_id:
+        preset_id = explicit_preset_id
+    else:
+        # Generate stable, immutable system ID
+        preset_id = f"role_{datetime.now().strftime('%Y%m%d')}_{uuid.uuid4().hex[:4]}"
+
+    # Create a dedicated summary entry for this preset so editing it won't overwrite other presets
+    summary_id = f"sum_{preset_id.lower()}"
+    bank.setdefault("summaries", {})[summary_id] = {
+        "label": clean_name,
+        "text": state.get("summary_text", ""),
+    }
+
+    group_order, enabled_highlights, enabled_leadership = _apply_state_items_to_bank(bank, state)
+
+    presets[preset_id] = {
+        "name": clean_name,
+        "summary_id": summary_id,
+        "group_order": group_order,
+        "enabled_highlights": enabled_highlights,
+        "enabled_leadership": enabled_leadership,
+        "tech_skills": state.get("skills", {}).get("tech_skills", ""),
+    }
+
+    save_master_bank(bank, resolved_lang)
+    return {"preset_id": preset_id, "name": clean_name, "lang": resolved_lang}
+
+
+# ---------------------------------------------------------------------------
+# Application Snapshot Export (Paired ZH + EN Folder)
+# ---------------------------------------------------------------------------
+def sanitize_slug(text: str, max_len: int = 28) -> str:
+    clean = re.sub(r"[^\w\u4e00-\u9fff-]+", "_", text.strip())
+    clean = re.sub(r"_+", "_", clean).strip("_")
+    return clean[:max_len] or "Untitled"
+
+
+def create_application_snapshot(
+    company: str,
+    role_title: str,
+    preset_id: str,
+    preset_name: str,
+    lang: str,
+    rendercv_yaml: Dict[str, Any],
+    rendered_pdf_path: Path,
+    plain_text_104: Optional[Dict[str, str]] = None,
+    job_url: str = "",
+    notes: str = "",
+) -> Dict[str, Any]:
+    """
+    Save an immutable snapshot (YAML + PDF + optional 104 plain text) and log to SQLite.
+    Reuses same-day `YYYY-MM-DD_{company}_{role}` folder so ZH & EN versions sit together.
+    """
+    if str(BACKEND_DIR) not in sys.path:
+        sys.path.insert(0, str(BACKEND_DIR))
+    from core.database import init_db, insert_application_snapshot
+
+    init_db()
+    date_str = datetime.now().strftime("%Y-%m-%d")
+    slug_company = sanitize_slug(company)
+    slug_role = sanitize_slug(role_title)
+    lang_tag = "EN" if lang == "en" else "ZH"
+
+    snap_dir = APPLICATIONS_DIR / f"{date_str}_{slug_company}_{slug_role}"
+    snap_dir.mkdir(parents=True, exist_ok=True)
+
+    yaml_out = snap_dir / f"resume_{lang_tag.lower()}.yaml"
+    pdf_out = snap_dir / f"{slug_company}_{slug_role}_{lang_tag}.pdf"
+
+    # If the exact same language file already exists today, append timestamp to keep snapshots immutable
+    if pdf_out.exists():
+        ts = datetime.now().strftime("%H%M%S")
+        yaml_out = snap_dir / f"resume_{lang_tag.lower()}_{ts}.yaml"
+        pdf_out = snap_dir / f"{slug_company}_{slug_role}_{lang_tag}_{ts}.pdf"
+
+    with open(yaml_out, "w", encoding="utf-8") as f:
+        yaml.safe_dump(rendercv_yaml, f, allow_unicode=True, sort_keys=False, width=1000)
+
+    shutil.copy2(str(rendered_pdf_path), str(pdf_out))
+
+    txt_out = None
+    if plain_text_104 and plain_text_104.get("full_text"):
+        txt_out = snap_dir / f"resume_104_{lang_tag.lower()}.txt"
+        with open(txt_out, "w", encoding="utf-8") as f:
+            f.write(plain_text_104["full_text"])
+
+    app_id = insert_application_snapshot(
+        company=company,
+        role_title=role_title,
+        preset_used=preset_name,
+        preset_id=preset_id,
+        lang=lang,
+        yaml_path=str(yaml_out),
+        pdf_path=str(pdf_out),
+        job_url=job_url,
+        notes=notes,
+    )
+
+    return {
+        "id": app_id,
+        "company": company,
+        "role_title": role_title,
+        "preset_id": preset_id,
+        "preset_used": preset_name,
+        "lang": lang,
+        "yaml_path": str(yaml_out),
+        "pdf_path": str(pdf_out),
+        "txt_104_path": str(txt_out) if txt_out else None,
+        "folder": str(snap_dir),
+    }

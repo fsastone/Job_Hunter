@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <title>Job Hunter JD 擷取助手</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 420px;
+      font-family: "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif;
+      background: #f8fafc;
+      color: #1e293b;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    header {
+      background: #0f172a;
+      color: #fff;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    header .brand { font-weight: 700; font-size: 14px; }
+    header .brand span { color: #60a5fa; }
+    .status-pill {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #334155;
+      color: #cbd5e1;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; }
+    .dot.ok { background: #34d399; }
+    .dot.err { background: #fb7185; }
+
+    .container { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+    .card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    label { display: block; font-size: 11px; font-weight: 600; color: #64748b; margin-bottom: 3px; }
+    input[type="text"], textarea {
+      width: 100%;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 12px;
+      font-family: inherit;
+      color: #0f172a;
+      background: #fff;
+    }
+    input:focus, textarea:focus { outline: 2px solid #3b82f6; border-color: transparent; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .btn-row { display: flex; gap: 8px; }
+    button {
+      border: none;
+      border-radius: 7px;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: #2563eb; color: #fff; flex: 1; }
+    .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+    .btn-success { background: #059669; color: #fff; flex: 1; }
+    .btn-success:hover:not(:disabled) { background: #047857; }
+    .btn-secondary { background: #e2e8f0; color: #334155; }
+    .btn-secondary:hover:not(:disabled) { background: #cbd5e1; }
+
+    .hidden { display: none !important; }
+    .alert {
+      font-size: 12px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+    }
+    .score-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .badge-score {
+      background: #4f46e5;
+      color: #fff;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+    .badge-preset {
+      background: #dbeafe;
+      color: #1e40af;
+      font-weight: 700;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+    .kw-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+    .kw-hit { background: #d1fae5; color: #065f46; font-size: 11px; padding: 1px 6px; border-radius: 4px; }
+    .kw-miss { background: #fef3c7; color: #92400e; font-size: 11px; padding: 1px 6px; border-radius: 4px; }
+    .muted { font-size: 11px; color: #64748b; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Job Hunter <span>Edge 助手</span></div>
+    <div id="serverStatus" class="status-pill">
+      <span id="statusDot" class="dot"></span>
+      <span id="statusText">連線檢查中...</span>
+    </div>
+  </header>
+
+  <div class="container">
+    <div id="errorBox" class="alert hidden"></div>
+
+    <!-- Extracted JD Form -->
+    <div class="card">
+      <div class="row">
+        <div>
+          <label>公司名稱</label>
+          <input id="inpCompany" type="text" placeholder="自動擷取中..." />
+        </div>
+        <div>
+          <label>職缺名稱</label>
+          <input id="inpTitle" type="text" placeholder="自動擷取中..." />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>地點</label>
+          <input id="inpLocation" type="text" placeholder="選填" />
+        </div>
+        <div>
+          <label>薪資</label>
+          <input id="inpSalary" type="text" placeholder="選填" />
+        </div>
+      </div>
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label>擷取到的 JD 內容</label>
+          <span id="jdChars" class="muted">0 字</span>
+        </div>
+        <textarea id="inpDesc" rows="4" placeholder="開啟 104 / LinkedIn 職缺頁即可自動擷取..."></textarea>
+      </div>
+      <div class="btn-row">
+        <button id="btnAnalyze" class="btn-primary">🔍 擷取並 AI 分析</button>
+        <button id="btnQuickOpen" class="btn-secondary" title="略過 AI 直接存檔並開啟 Studio">直接開啟</button>
+      </div>
+    </div>
+
+    <!-- Analysis Result Card -->
+    <div id="resultCard" class="card hidden">
+      <div class="score-row">
+        <span id="resPreset" class="badge-preset">推薦角色：--</span>
+        <span id="resScore" class="badge-score">適配度 --%</span>
+      </div>
+      <p id="resReason" class="muted" style="color:#334155;"></p>
+
+      <div>
+        <label>已命中關鍵字</label>
+        <div id="resMatched" class="kw-list"></div>
+      </div>
+      <div>
+        <label>JD 提及但可加強</label>
+        <div id="resMissing" class="kw-list"></div>
+      </div>
+
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
+          <label style="margin:0;">104 自我推薦信（不浮誇、基於母庫真實經歷）</label>
+          <button id="btnCopyCover" class="btn-secondary" style="padding:2px 8px; font-size:11px;">📋 複製</button>
+        </div>
+        <textarea id="resCover" rows="5"></textarea>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnOpenStudio" class="btn-success">🚀 在 Resume Studio 開啟客製化</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

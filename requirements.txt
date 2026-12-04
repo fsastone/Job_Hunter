@@ -12,9 +12,15 @@ numpy>=2.4.1
 google-genai>=1.60.0
 python-dotenv>=1.0.1
 
-# PDF Generation
+# PDF Generation & Auto-Fit Layout Analysis
 rendercv>=2.6
 jinja2>=3.1.6
+pymupdf>=2.2
+pyyaml>=6.0.2
+
+# Resume Studio Local Web UI
+fastapi>=0.115.0
+uvicorn>=0.32.0
 
 # Scoring & Analysis
 twstock>=0.2.1

@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Job Hunter · Resume Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+  <style>
+    body { font-family: "Inter", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; }
+    .drag-handle { cursor: grab; }
+    .drag-handle:active { cursor: grabbing; }
+    .sortable-ghost { opacity: 0.4; background: #eff6ff; border: 2px dashed #3b82f6; }
+    textarea { field-sizing: content; }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 h-screen flex flex-col overflow-hidden">
+
+  <!-- Top Navbar -->
+  <header class="h-14 bg-white border-b border-slate-200 px-4 flex items-center justify-between shrink-0 z-10">
+    <div class="flex items-center gap-3">
+      <span class="font-bold text-slate-900 tracking-tight text-base">Job Hunter <span class="text-blue-600">Resume Studio</span></span>
+      <span class="text-slate-300">|</span>
+
+      <!-- Top-level Language Switcher (Higher level than Role Preset) -->
+      <div class="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-xs font-semibold">
+        <button id="btnLangZh" class="px-2.5 py-1 rounded-md transition">中文</button>
+        <button id="btnLangEn" class="px-2.5 py-1 rounded-md transition">EN</button>
+      </div>
+
+      <!-- Role Preset Selector + Inline Rename -->
+      <div class="flex items-center gap-1.5">
+        <select id="presetSelect" class="text-sm border border-slate-300 rounded-md px-2.5 py-1 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 max-w-[260px]"></select>
+        <button id="btnRenamePreset" title="重新命名此角色預設（不影響中英配對）" class="text-xs px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 transition">
+          ✏️ 改名
+        </button>
+        <span id="pairStatusBadge" class="hidden text-[11px] px-2 py-0.5 rounded-full font-medium"></span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button id="btnHistory" class="text-xs px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium transition">
+        投遞紀錄
+      </button>
+      <button id="btnSaveBank" title="將目前修改的內容與排序更新至母庫基準" class="text-xs px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium transition">
+        儲存回母庫
+      </button>
+      <button id="btnExportModal" class="text-xs px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-sm transition">
+        匯出投遞快照
+      </button>
+    </div>
+  </header>
+
+  <!-- Fallback Pairing Info Bar -->
+  <div id="fallbackBanner" class="hidden bg-blue-50 border-b border-blue-200 px-4 py-2 text-xs text-blue-900 flex items-center justify-between shrink-0">
+    <span id="fallbackBannerText"></span>
+    <span class="text-[11px] text-blue-600">微調完畢後，可於「匯出投遞快照」勾選綁定為配對英文角色</span>
+  </div>
+
+  <!-- Target JD Context Bar (populated when opened from Edge Extension ?job_id=...) -->
+  <div id="targetJobBar" class="hidden bg-indigo-50/90 border-b border-indigo-200 px-4 py-2 text-xs text-indigo-950 shrink-0">
+    <div class="flex items-center justify-between gap-3 flex-wrap">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="font-bold text-indigo-700">🎯 目標職缺：</span>
+        <span id="tjTitleCompany" class="font-semibold"></span>
+        <span id="tjScoreBadge" class="px-2 py-0.5 rounded-full bg-indigo-600 text-white font-bold text-[11px]"></span>
+        <span id="tjReason" class="text-indigo-800"></span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btnCopyCoverLetter" class="hidden px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-[11px] transition">
+          📋 複製 104 自我推薦信
+        </button>
+        <button id="btnToggleJdDetails" class="px-2 py-1 rounded-md border border-indigo-300 bg-white hover:bg-indigo-100 text-indigo-700 text-[11px]">
+          展開關鍵字與建議
+        </button>
+        <button id="btnCloseTargetJob" class="text-indigo-400 hover:text-indigo-700 text-sm px-1" title="關閉目標職缺列">&times;</button>
+      </div>
+    </div>
+    <div id="tjDetailsPanel" class="hidden mt-2 pt-2 border-t border-indigo-200/80 grid grid-cols-3 gap-3 text-[11px]">
+      <div>
+        <div class="font-bold text-emerald-700 mb-1">✅ 已命中關鍵字</div>
+        <div id="tjMatchedKw" class="flex flex-wrap gap-1"></div>
+      </div>
+      <div>
+        <div class="font-bold text-amber-700 mb-1">⚠️ JD 提及但可加強</div>
+        <div id="tjMissingKw" class="flex flex-wrap gap-1"></div>
+      </div>
+      <div>
+        <div class="font-bold text-indigo-700 mb-1">💡 建議往前提的經歷</div>
+        <div id="tjBulletHints" class="space-y-0.5 text-slate-700"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Split Workspace -->
+  <main class="flex-1 flex overflow-hidden">
+
+    <!-- LEFT PANE: Structured Editor -->
+    <section class="w-[53%] h-full overflow-y-auto custom-scroll p-5 space-y-5 border-r border-slate-200 bg-slate-50">
+
+      <!-- Summary Card -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h2 id="lblSummary" class="text-sm font-bold text-slate-800">摘要介紹</h2>
+          <div class="flex items-center gap-2">
+            <select id="summarySelect" class="text-xs border border-slate-200 rounded px-2 py-1 bg-slate-50 text-slate-600 max-w-[240px]"></select>
+            <span id="summaryCharCount" class="text-xs text-slate-400">0 字</span>
+          </div>
+        </div>
+        <textarea id="summaryTextarea" rows="4" class="w-full text-sm leading-relaxed border border-slate-200 rounded-lg p-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"></textarea>
+      </div>
+
+      <!-- Experience Groups (Draggable) -->
+      <div class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 id="lblExperience" class="text-sm font-bold text-slate-800">工作經歷（拖曳 ⋮⋮ 排序模組或列點・開關決定是否顯示）</h2>
+          <span class="text-xs text-slate-400">支援 Markdown **粗體**</span>
+        </div>
+        <div id="experienceGroupsContainer" class="space-y-3"></div>
+      </div>
+
+      <!-- Leadership / Tech Projects -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 id="lblLeadership" class="text-sm font-bold text-slate-800">技術專案／組織領導</h2>
+          <span class="text-xs text-slate-400">拖曳排序・勾選啟用</span>
+        </div>
+        <div id="leadershipContainer" class="space-y-2.5"></div>
+      </div>
+
+      <!-- Skills -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
+        <h2 id="lblSkills" class="text-sm font-bold text-slate-800">專業技能</h2>
+        <div>
+          <label class="block text-xs font-medium text-slate-500 mb-1">技術技能（逗號分隔，可自由調換順序）</label>
+          <input id="techSkillsInput" type="text" class="w-full text-sm border border-slate-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-500 mb-1">專業認證</label>
+            <input id="certInput" type="text" class="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-500 mb-1">語言能力</label>
+            <input id="langInput" type="text" class="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Design Controls (Collapsible) -->
+      <details class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+        <summary class="text-sm font-bold text-slate-800 cursor-pointer select-none">版面參數微調（與自動收斂引擎同步）</summary>
+        <div class="mt-3 grid grid-cols-3 gap-3 text-xs">
+          <div>
+            <label class="block text-slate-500 mb-1">內文字體 (pt)</label>
+            <input id="designBodyPt" type="number" step="0.2" min="8.6" max="11" class="w-full border border-slate-200 rounded px-2 py-1" />
+          </div>
+          <div>
+            <label class="block text-slate-500 mb-1">行距 (em)</label>
+            <input id="designLineSpacing" type="number" step="0.03" min="0.58" max="0.95" class="w-full border border-slate-200 rounded px-2 py-1" />
+          </div>
+          <div>
+            <label class="block text-slate-500 mb-1">列點間距 (cm)</label>
+            <input id="designItemGap" type="number" step="0.01" min="0.01" max="0.20" class="w-full border border-slate-200 rounded px-2 py-1" />
+          </div>
+          <div>
+            <label class="block text-slate-500 mb-1">上邊界 (cm)</label>
+            <input id="designTopMargin" type="number" step="0.05" min="0.7" max="2.0" class="w-full border border-slate-200 rounded px-2 py-1" />
+          </div>
+          <div>
+            <label class="block text-slate-500 mb-1">下邊界 (cm)</label>
+            <input id="designBottomMargin" type="number" step="0.05" min="0.7" max="2.0" class="w-full border border-slate-200 rounded px-2 py-1" />
+          </div>
+          <div>
+            <label class="block text-slate-500 mb-1">大標題上距 (cm)</label>
+            <input id="designSecAbove" type="number" step="0.05" min="0.25" max="1.0" class="w-full border border-slate-200 rounded px-2 py-1" />
+          </div>
+        </div>
+      </details>
+      <div class="h-6"></div>
+    </section>
+
+    <!-- RIGHT PANE: Live PDF Preview, 104 Plain Text & YAML -->
+    <section class="w-[47%] h-full flex flex-col bg-slate-100">
+      <!-- Telemetry & Action Bar -->
+      <div class="bg-white border-b border-slate-200 px-3 py-2 flex items-center justify-between gap-2 shrink-0 flex-wrap">
+        <div class="flex items-center gap-1.5">
+          <span id="badgePages" class="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">未渲染</span>
+          <span id="badgeFill" class="text-xs px-2 py-1 rounded-md bg-slate-100 text-slate-600">填滿率 --</span>
+          <span id="badgeDensity" class="text-xs px-2 py-1 rounded-md bg-slate-100 text-slate-600">覆蓋率 --</span>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <!-- 3-Way Output Tab Switcher -->
+          <div class="inline-flex rounded-md border border-slate-300 bg-slate-100 p-0.5 text-xs font-medium">
+            <button id="tabPdf" class="px-2 py-1 rounded transition">PDF</button>
+            <button id="tab104" class="px-2 py-1 rounded transition">104 純文字</button>
+            <button id="tabYaml" class="px-2 py-1 rounded transition">YAML</button>
+          </div>
+          <button id="btnRender" class="text-xs px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-900 text-white font-medium transition">
+            渲染
+          </button>
+          <button id="btnAutoFit" class="text-xs px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-sm transition">
+            ✨ 收斂 1 頁
+          </button>
+        </div>
+      </div>
+
+      <!-- Orphan / Auto-Fit Feedback Banner -->
+      <div id="feedbackBanner" class="hidden px-4 py-2 bg-amber-50 border-b border-amber-200 text-xs text-amber-900 space-y-1 shrink-0"></div>
+
+      <!-- Viewer Area -->
+      <div class="flex-1 relative bg-slate-200 overflow-hidden">
+        <div id="loadingOverlay" class="hidden absolute inset-0 bg-white/70 backdrop-blur-[1px] z-20 flex items-center justify-center">
+          <div class="px-4 py-2.5 rounded-lg bg-slate-900 text-white text-xs font-medium shadow-lg flex items-center gap-2">
+            <span class="inline-block w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+            <span id="loadingText">正在編譯 PDF...</span>
+          </div>
+        </div>
+
+        <!-- Tab 1: PDF Preview -->
+        <iframe id="pdfFrame" class="w-full h-full border-0" title="PDF Preview"></iframe>
+
+        <!-- Tab 2: 104 Plain Text (Zero Markdown) -->
+        <div id="plain104Viewer" class="hidden w-full h-full overflow-y-auto custom-scroll bg-slate-50 p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-bold text-slate-800">104 履歷專用純文字（已自動清除 Markdown 語法）</h3>
+              <p class="text-[11px] text-slate-500">可依區塊一鍵複製貼入 104 履歷對應欄位，或複製整份純文字</p>
+            </div>
+            <button id="btnCopyAll104" class="text-xs px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-sm">
+              📋 複製全部純文字
+            </button>
+          </div>
+          <div id="plain104Sections" class="space-y-3"></div>
+        </div>
+
+        <!-- Tab 3: Raw YAML -->
+        <pre id="yamlViewer" class="hidden w-full h-full overflow-auto p-4 text-xs font-mono bg-slate-900 text-slate-100 leading-relaxed"></pre>
+      </div>
+    </section>
+  </main>
+
+  <!-- Export Snapshot Modal -->
+  <div id="exportModal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center">
+    <div class="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-slate-900 text-base">匯出不可變投遞快照</h3>
+        <button id="closeExportModal" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500">將目前的 YAML、PDF 與 104 純文字存檔至 <code class="bg-slate-100 px-1 rounded">output/applications/</code> 並寫入 SQLite；同一天同公司職稱的中英文會自動歸檔在同一個資料夾。</p>
+      <div class="space-y-3 text-sm">
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">目標公司名稱 *</label>
+          <input id="expCompany" type="text" placeholder="例如：SHOPLINE" class="w-full border border-slate-300 rounded-lg px-3 py-1.5" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">應徵職稱 *</label>
+          <input id="expRole" type="text" placeholder="例如：Product Operation Manager" class="w-full border border-slate-300 rounded-lg px-3 py-1.5" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">職缺連結（選填）</label>
+          <input id="expUrl" type="url" placeholder="https://www.104.com.tw/job/..." class="w-full border border-slate-300 rounded-lg px-3 py-1.5" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">備註（選填）</label>
+          <input id="expNotes" type="text" placeholder="例如：強調跨部門 ERP 與風險控管" class="w-full border border-slate-300 rounded-lg px-3 py-1.5" />
+        </div>
+
+        <div class="border-t border-slate-200 pt-3 space-y-2">
+          <label class="flex items-center gap-2 text-xs text-slate-700">
+            <input id="expAutoFit" type="checkbox" checked class="rounded text-blue-600" />
+            匯出前執行一次「自動收斂 1 頁」
+          </label>
+
+          <!-- Optional Save as New / Paired Preset -->
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-2.5 space-y-2">
+            <label class="flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer">
+              <input id="expSaveAsPreset" type="checkbox" class="rounded text-blue-600" />
+              <span id="expSaveAsPresetLabel">同時將此投遞另存為新角色預設</span>
+            </label>
+            <div id="expNewPresetWrap" class="hidden">
+              <input id="expNewPresetName" type="text" placeholder="輸入新角色顯示名稱（例如：雲端方案導入 PM）" class="w-full text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white" />
+              <p id="expPairHint" class="hidden text-[11px] text-blue-600 mt-1"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="cancelExportModal" class="text-xs px-3 py-1.5 rounded-md border border-slate-300 hover:bg-slate-100">取消</button>
+        <button id="confirmExport" class="text-xs px-4 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-medium">確認匯出</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- History Modal -->
+  <div id="historyModal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center">
+    <div class="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[80vh] flex flex-col p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-bold text-slate-900 text-base">履歷投遞快照紀錄（SQLite）</h3>
+        <button id="closeHistoryModal" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+      </div>
+      <div id="historyList" class="flex-1 overflow-y-auto custom-scroll divide-y divide-slate-100 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-slate-900 text-white text-xs font-medium shadow-lg"></div>
+
+  <script>
+    let currentLang = "zh";
+    let currentState = null;
+    let summariesList = [];
+    let activeTab = "pdf"; // "pdf" | "104" | "yaml"
+    let latestYamlText = "";
+    let latestPlain104 = { summary: "", experience: "", leadership: "", skills: "", full_text: "" };
+
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(msg, isError = false) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.className = `fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg text-white text-xs font-medium shadow-lg ${isError ? 'bg-rose-600' : 'bg-slate-900'}`;
+      el.classList.remove("hidden");
+      setTimeout(() => el.classList.add("hidden"), 3200);
+    }
+
+    function setLoading(show, text = "正在編譯 PDF...") {
+      $("loadingText").textContent = text;
+      $("loadingOverlay").classList.toggle("hidden", !show);
+    }
+
+    function parseNum(val, fallback) {
+      if (typeof val === "number") return val;
+      const m = String(val || "").match(/[0-9]*\.?[0-9]+/);
+      return m ? parseFloat(m[0]) : fallback;
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function updateLangButtons() {
+      const zhBtn = $("btnLangZh");
+      const enBtn = $("btnLangEn");
+      if (currentLang === "zh") {
+        zhBtn.className = "px-2.5 py-1 rounded-md bg-white text-blue-700 shadow-sm transition";
+        enBtn.className = "px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 transition";
+      } else {
+        enBtn.className = "px-2.5 py-1 rounded-md bg-white text-blue-700 shadow-sm transition";
+        zhBtn.className = "px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 transition";
+      }
+    }
+
+    function switchRightTab(tab) {
+      activeTab = tab;
+      $("pdfFrame").classList.toggle("hidden", tab !== "pdf");
+      $("plain104Viewer").classList.toggle("hidden", tab !== "104");
+      $("yamlViewer").classList.toggle("hidden", tab !== "yaml");
+
+      const activeCls = "px-2 py-1 rounded bg-white text-slate-900 shadow-sm transition";
+      const idleCls = "px-2 py-1 rounded text-slate-500 hover:text-slate-800 transition";
+      $("tabPdf").className = tab === "pdf" ? activeCls : idleCls;
+      $("tab104").className = tab === "104" ? activeCls : idleCls;
+      $("tabYaml").className = tab === "yaml" ? activeCls : idleCls;
+    }
+
+    async function loadBank(lang = "zh", preset = null, targetPairId = null, targetPairName = null) {
+      currentLang = lang;
+      updateLangButtons();
+
+      const params = new URLSearchParams({ lang });
+      if (preset) params.set("preset", preset);
+      if (targetPairId) params.set("target_pair_id", targetPairId);
+      if (targetPairName) params.set("target_pair_name", targetPairName);
+
+      const res = await fetch(`/api/bank?${params.toString()}`);
+      const data = await res.json();
+      currentState = data.state;
+      summariesList = data.summaries || [];
+
+      // Populate preset selector
+      const pSel = $("presetSelect");
+      pSel.innerHTML = "";
+      (data.presets || []).forEach((p) => {
+        const opt = document.createElement("option");
+        opt.value = p.key;
+        opt.textContent = p.name;
+        if (p.key === currentState.preset_key) opt.selected = true;
+        pSel.appendChild(opt);
+      });
+
+      // Pair status badge
+      const pairBadge = $("pairStatusBadge");
+      if (currentState.is_fallback) {
+        pairBadge.textContent = `未配對（使用預設模板）`;
+        pairBadge.className = "text-[11px] px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-800";
+        pairBadge.classList.remove("hidden");
+      } else if (currentState.pair_info?.has_pair) {
+        const otherLbl = currentLang === "zh" ? "EN" : "中文";
+        pairBadge.textContent = `🔗 已配對 ${otherLbl}`;
+        pairBadge.className = "text-[11px] px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-800";
+        pairBadge.classList.remove("hidden");
+      } else {
+        pairBadge.classList.add("hidden");
+      }
+
+      // Fallback pairing banner
+      const fbBanner = $("fallbackBanner");
+      if (currentState.is_fallback && currentState.target_pair_id) {
+        const langName = currentLang === "en" ? "英文" : "中文";
+        $("fallbackBannerText").textContent =
+          `「${currentState.target_pair_name || currentState.target_pair_id}」尚無對應${langName}版，已自動載入預設${langName}模板（${currentState.preset_name}）。`;
+        fbBanner.classList.remove("hidden");
+      } else {
+        fbBanner.classList.add("hidden");
+      }
+
+      // Populate summary selector
+      const sSel = $("summarySelect");
+      sSel.innerHTML = "";
+      summariesList.forEach((s) => {
+        const opt = document.createElement("option");
+        opt.value = s.id;
+        opt.textContent = s.label;
+        if (s.id === currentState.summary_id) opt.selected = true;
+        sSel.appendChild(opt);
+      });
+
+      renderEditor();
+      await renderPreview();
+    }
+
+    function renderEditor() {
+      $("summaryTextarea").value = currentState.summary_text || "";
+      $("summaryCharCount").textContent = `${(currentState.summary_text || "").length} 字`;
+
+      const grpContainer = $("experienceGroupsContainer");
+      grpContainer.innerHTML = "";
+      currentState.experience_groups.forEach((grp, gIdx) => {
+        const card = document.createElement("div");
+        card.className = `bg-white rounded-xl border ${grp.enabled ? 'border-slate-200' : 'border-slate-200 opacity-60'} shadow-sm p-3.5`;
+        card.dataset.groupId = grp.id;
+
+        card.innerHTML = `
+          <div class="flex items-center gap-2 mb-2.5">
+            <span class="drag-handle group-handle text-slate-400 hover:text-slate-700 select-none text-base leading-none px-1" title="拖曳調整模組順序">⋮⋮</span>
+            <input type="checkbox" class="grp-toggle rounded text-blue-600" ${grp.enabled ? "checked" : ""} />
+            <span class="text-xs font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">#${gIdx + 1}</span>
+            <input type="text" class="grp-title flex-1 text-sm font-bold text-slate-800 border-b border-transparent hover:border-slate-300 focus:border-blue-500 focus:outline-none bg-transparent px-1" value="${escapeHtml(grp.title)}" />
+          </div>
+          <div class="highlights-list space-y-2 pl-4"></div>
+        `;
+
+        card.querySelector(".grp-toggle").addEventListener("change", (e) => {
+          grp.enabled = e.target.checked;
+          card.classList.toggle("opacity-60", !grp.enabled);
+        });
+        card.querySelector(".grp-title").addEventListener("input", (e) => {
+          grp.title = e.target.value;
+        });
+
+        const hlList = card.querySelector(".highlights-list");
+        (grp.highlights || []).forEach((hl) => {
+          const row = document.createElement("div");
+          row.className = `flex items-start gap-2 p-2 rounded-lg border ${hl.enabled ? 'border-slate-200 bg-slate-50/50' : 'border-slate-100 bg-slate-50 opacity-50'}`;
+          row.dataset.hlId = hl.id;
+          row.innerHTML = `
+            <span class="drag-handle hl-handle text-slate-400 hover:text-slate-700 select-none mt-1 text-sm" title="拖曳調整列點順序">⋮⋮</span>
+            <input type="checkbox" class="hl-toggle mt-1.5 rounded text-blue-600" ${hl.enabled ? "checked" : ""} />
+            <div class="flex-1">
+              <textarea rows="2" class="hl-text w-full text-xs leading-relaxed bg-transparent focus:bg-white border border-transparent focus:border-blue-400 rounded p-1 focus:outline-none resize-y">${escapeHtml(hl.text)}</textarea>
+              <div class="flex items-center justify-between text-[11px] text-slate-400 px-1">
+                <span>priority: P${hl.priority || 2} · ${(hl.tags || []).join(", ")}</span>
+                <span class="hl-chars">${(hl.text || "").length} 字</span>
+              </div>
+            </div>
+          `;
+          row.querySelector(".hl-toggle").addEventListener("change", (e) => {
+            hl.enabled = e.target.checked;
+            row.classList.toggle("opacity-50", !hl.enabled);
+          });
+          row.querySelector(".hl-text").addEventListener("input", (e) => {
+            hl.text = e.target.value;
+            row.querySelector(".hl-chars").textContent = `${hl.text.length} 字`;
+          });
+          hlList.appendChild(row);
+        });
+
+        new Sortable(hlList, {
+          handle: ".hl-handle",
+          animation: 150,
+          ghostClass: "sortable-ghost",
+          onEnd: () => {
+            const ids = Array.from(hlList.children).map((el) => el.dataset.hlId);
+            const map = Object.fromEntries(grp.highlights.map((h) => [h.id, h]));
+            grp.highlights = ids.map((id) => map[id]).filter(Boolean);
+          },
+        });
+
+        grpContainer.appendChild(card);
+      });
+
+      new Sortable(grpContainer, {
+        handle: ".group-handle",
+        animation: 150,
+        ghostClass: "sortable-ghost",
+        onEnd: () => {
+          const ids = Array.from(grpContainer.children).map((el) => el.dataset.groupId);
+          const map = Object.fromEntries(currentState.experience_groups.map((g) => [g.id, g]));
+          currentState.experience_groups = ids.map((id) => map[id]).filter(Boolean);
+          renderEditor();
+        },
+      });
+
+      // Leadership Items
+      const leadContainer = $("leadershipContainer");
+      leadContainer.innerHTML = "";
+      currentState.leadership_items.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = `flex items-start gap-2 p-2 rounded-lg border ${item.enabled ? 'border-slate-200 bg-slate-50/50' : 'border-slate-100 opacity-50'}`;
+        row.dataset.leadId = item.id;
+        row.innerHTML = `
+          <span class="drag-handle lead-handle text-slate-400 hover:text-slate-700 select-none mt-1 text-sm">⋮⋮</span>
+          <input type="checkbox" class="lead-toggle mt-1.5 rounded text-blue-600" ${item.enabled ? "checked" : ""} />
+          <textarea rows="2" class="lead-text flex-1 text-xs leading-relaxed bg-transparent focus:bg-white border border-transparent focus:border-blue-400 rounded p-1 focus:outline-none resize-y">${escapeHtml(item.text)}</textarea>
+        `;
+        row.querySelector(".lead-toggle").addEventListener("change", (e) => {
+          item.enabled = e.target.checked;
+          row.classList.toggle("opacity-50", !item.enabled);
+        });
+        row.querySelector(".lead-text").addEventListener("input", (e) => {
+          item.text = e.target.value;
+        });
+        leadContainer.appendChild(row);
+      });
+
+      new Sortable(leadContainer, {
+        handle: ".lead-handle",
+        animation: 150,
+        ghostClass: "sortable-ghost",
+        onEnd: () => {
+          const ids = Array.from(leadContainer.children).map((el) => el.dataset.leadId);
+          const map = Object.fromEntries(currentState.leadership_items.map((l) => [l.id, l]));
+          currentState.leadership_items = ids.map((id) => map[id]).filter(Boolean);
+        },
+      });
+
+      $("techSkillsInput").value = currentState.skills.tech_skills || "";
+      $("certInput").value = currentState.skills.certifications || "";
+      $("langInput").value = currentState.skills.languages || "";
+      syncDesignInputsFromState();
+    }
+
+    function renderPlain104View(plainObj) {
+      latestPlain104 = plainObj || { summary: "", experience: "", leadership: "", skills: "", full_text: "" };
+      const container = $("plain104Sections");
+      const blocks = [
+        { key: "summary", title: "個人簡介／摘要", text: latestPlain104.summary },
+        { key: "experience", title: "工作經歷內容", text: latestPlain104.experience },
+        { key: "leadership", title: "技術專案／組織領導", text: latestPlain104.leadership },
+        { key: "skills", title: "專業技能", text: latestPlain104.skills },
+      ];
+      container.innerHTML = "";
+      blocks.forEach((b) => {
+        if (!b.text) return;
+        const card = document.createElement("div");
+        card.className = "bg-white rounded-lg border border-slate-200 p-3 shadow-sm";
+        card.innerHTML = `
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-bold text-slate-700">${b.title}</span>
+            <button class="copy-sec-btn text-[11px] px-2 py-0.5 rounded border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:text-blue-700 text-slate-600 font-medium transition">
+              📋 一鍵複製
+            </button>
+          </div>
+          <pre class="whitespace-pre-wrap text-xs text-slate-700 leading-relaxed font-sans bg-slate-50/70 rounded p-2 border border-slate-100">${escapeHtml(b.text)}</pre>
+        `;
+        card.querySelector(".copy-sec-btn").addEventListener("click", async () => {
+          await navigator.clipboard.writeText(b.text);
+          showToast(`已複製「${b.title}」純文字（無 Markdown）`);
+        });
+        container.appendChild(card);
+      });
+    }
+
+    function syncDesignInputsFromState() {
+      const d = currentState.design || {};
+      $("designBodyPt").value = parseNum(d.typography?.font_size?.body, 10);
+      $("designLineSpacing").value = parseNum(d.typography?.line_spacing, 0.75);
+      $("designItemGap").value = parseNum(d.entries?.highlights?.space_between_items, 0.05);
+      $("designTopMargin").value = parseNum(d.page?.top_margin, 1.2);
+      $("designBottomMargin").value = parseNum(d.page?.bottom_margin, 1.1);
+      $("designSecAbove").value = parseNum(d.section_titles?.space_above, 0.6);
+    }
+
+    function syncStateFromDesignInputs() {
+      const d = currentState.design;
+      d.typography.font_size.body = `${$("designBodyPt").value}pt`;
+      d.typography.line_spacing = `${$("designLineSpacing").value}em`;
+      d.entries.highlights.space_between_items = `${$("designItemGap").value}cm`;
+      d.page.top_margin = `${$("designTopMargin").value}cm`;
+      d.page.bottom_margin = `${$("designBottomMargin").value}cm`;
+      d.section_titles.space_above = `${$("designSecAbove").value}cm`;
+    }
+
+    function updateTelemetry(metrics, extraNotes = []) {
+      if (!metrics) return;
+      const pEl = $("badgePages");
+      pEl.textContent = `${metrics.page_count} 頁`;
+      pEl.className = metrics.page_count === 1
+        ? "text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800"
+        : "text-xs font-bold px-2.5 py-1 rounded-full bg-rose-100 text-rose-800";
+
+      $("badgeFill").textContent = `填滿率 ${(metrics.fill_ratio * 100).toFixed(1)}%`;
+      $("badgeDensity").textContent = `覆蓋率 ${(metrics.text_coverage_ratio * 100).toFixed(1)}%`;
+
+      const banner = $("feedbackBanner");
+      const lines = [];
+      if (extraNotes.length > 0) {
+        extraNotes.forEach((n) => lines.push(`<div>✅ ${escapeHtml(n)}</div>`));
+      }
+      if (metrics.orphan_lines && metrics.orphan_lines.length > 0) {
+        const orphans = metrics.orphan_lines
+          .map((o) => `「${escapeHtml(o.text)}」(${Math.round(o.width_ratio * 100)}%)`)
+          .join("、");
+        lines.push(`<div>⚠️ <strong>孤行提醒</strong>（微刪幾個字可省一整行）：${orphans}</div>`);
+      }
+
+      if (lines.length > 0) {
+        banner.innerHTML = lines.join("");
+        banner.classList.remove("hidden");
+      } else {
+        banner.classList.add("hidden");
+      }
+    }
+
+    function refreshPdfFrame() {
+      $("pdfFrame").src = `/api/preview.pdf?t=${Date.now()}`;
+    }
+
+    async function renderPreview() {
+      syncStateFromDesignInputs();
+      setLoading(true, "正在渲染預覽 PDF...");
+      try {
+        const res = await fetch("/api/render", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ state: currentState }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "渲染失敗");
+        latestYamlText = data.yaml_text;
+        $("yamlViewer").textContent = latestYamlText;
+        renderPlain104View(data.plain_text_104);
+        updateTelemetry(data.metrics);
+        refreshPdfFrame();
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function runAutoFit() {
+      syncStateFromDesignInputs();
+      setLoading(true, "自動收斂引擎運作中（反覆量測 1 頁平衡）...");
+      try {
+        const res = await fetch("/api/autofit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ state: currentState, allow_expand: true }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "收斂失敗");
+        currentState.design = data.design;
+        syncDesignInputsFromState();
+        latestYamlText = data.yaml_text;
+        $("yamlViewer").textContent = latestYamlText;
+        renderPlain104View(data.plain_text_104);
+        updateTelemetry(data.summary.metrics, data.summary.applied_changes || []);
+        refreshPdfFrame();
+        showToast(data.summary.converged ? "已成功收斂至 1 頁！" : "已達護欄下限，請參考孤行提示微調文字", !data.summary.converged);
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    // Language switchers (preserve pairing ID across languages!)
+    $("btnLangZh").addEventListener("click", () => {
+      if (currentLang === "zh") return;
+      const pairId = currentState?.target_pair_id || currentState?.preset_key;
+      const pairName = currentState?.target_pair_name || currentState?.preset_name;
+      loadBank("zh", pairId, pairId, pairName);
+    });
+    $("btnLangEn").addEventListener("click", () => {
+      if (currentLang === "en") return;
+      const pairId = currentState?.target_pair_id || currentState?.preset_key;
+      const pairName = currentState?.target_pair_name || currentState?.preset_name;
+      loadBank("en", pairId, pairId, pairName);
+    });
+
+    // Preset selector & Rename
+    $("presetSelect").addEventListener("change", (e) => loadBank(currentLang, e.target.value));
+    $("btnRenamePreset").addEventListener("click", async () => {
+      if (!currentState) return;
+      const newName = prompt("輸入新的角色顯示名稱（底層配對 ID 不變，不影響中英連動）：", currentState.preset_name);
+      if (!newName || !newName.trim() || newName.trim() === currentState.preset_name) return;
+      try {
+        const res = await fetch("/api/bank/rename", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            lang: currentLang,
+            preset_id: currentState.preset_key,
+            new_name: newName.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "重新命名失敗");
+        showToast(`已重新命名為「${data.renamed.name}」`);
+        await loadBank(currentLang, currentState.preset_key);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    // Summary & Skills bindings
+    $("summarySelect").addEventListener("change", (e) => {
+      const found = summariesList.find((s) => s.id === e.target.value);
+      if (found) {
+        currentState.summary_id = found.id;
+        currentState.summary_text = found.text;
+        $("summaryTextarea").value = found.text;
+        $("summaryCharCount").textContent = `${found.text.length} 字`;
+      }
+    });
+    $("summaryTextarea").addEventListener("input", (e) => {
+      currentState.summary_text = e.target.value;
+      $("summaryCharCount").textContent = `${e.target.value.length} 字`;
+    });
+    $("techSkillsInput").addEventListener("input", (e) => (currentState.skills.tech_skills = e.target.value));
+    $("certInput").addEventListener("input", (e) => (currentState.skills.certifications = e.target.value));
+    $("langInput").addEventListener("input", (e) => (currentState.skills.languages = e.target.value));
+
+    // Right pane tabs & buttons
+    $("tabPdf").addEventListener("click", () => switchRightTab("pdf"));
+    $("tab104").addEventListener("click", () => switchRightTab("104"));
+    $("tabYaml").addEventListener("click", () => switchRightTab("yaml"));
+    $("btnCopyAll104").addEventListener("click", async () => {
+      if (!latestPlain104.full_text) return;
+      await navigator.clipboard.writeText(latestPlain104.full_text);
+      showToast("已複製完整 104 純文字履歷！");
+    });
+
+    $("btnRender").addEventListener("click", renderPreview);
+    $("btnAutoFit").addEventListener("click", runAutoFit);
+
+    $("btnSaveBank").addEventListener("click", async () => {
+      syncStateFromDesignInputs();
+      try {
+        const res = await fetch("/api/bank/save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ state: currentState }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "儲存失敗");
+        showToast(data.message);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    // Export Snapshot Modal (with optional Save as New / Paired Preset)
+    $("expSaveAsPreset").addEventListener("change", (e) => {
+      $("expNewPresetWrap").classList.toggle("hidden", !e.target.checked);
+    });
+
+    $("btnExportModal").addEventListener("click", () => {
+      const isFallback = Boolean(currentState?.is_fallback && currentState?.target_pair_id);
+      if (isFallback) {
+        const pairName = currentState.target_pair_name || currentState.target_pair_id;
+        $("expSaveAsPresetLabel").textContent = `同時存為「${pairName}」的配對${currentLang === "en" ? "英文" : "中文"}角色預設`;
+        $("expSaveAsPreset").checked = true;
+        $("expNewPresetWrap").classList.remove("hidden");
+        $("expNewPresetName").value = `${pairName} (${currentLang === "en" ? "EN" : "ZH"})`;
+        $("expPairHint").textContent = `🔗 將自動綁定內部配對 ID: ${currentState.target_pair_id}`;
+        $("expPairHint").classList.remove("hidden");
+      } else {
+        $("expSaveAsPresetLabel").textContent = "同時將此投遞另存為新角色預設";
+        $("expSaveAsPreset").checked = false;
+        $("expNewPresetWrap").classList.add("hidden");
+        $("expNewPresetName").value = "";
+        $("expPairHint").classList.add("hidden");
+      }
+      $("exportModal").classList.remove("hidden");
+    });
+
+    $("closeExportModal").addEventListener("click", () => $("exportModal").classList.add("hidden"));
+    $("cancelExportModal").addEventListener("click", () => $("exportModal").classList.add("hidden"));
+
+    $("confirmExport").addEventListener("click", async () => {
+      syncStateFromDesignInputs();
+      const company = $("expCompany").value.trim();
+      const role_title = $("expRole").value.trim();
+      if (!company || !role_title) {
+        showToast("請輸入公司名稱與應徵職稱", true);
+        return;
+      }
+
+      const saveAsPreset = $("expSaveAsPreset").checked;
+      const newPresetName = $("expNewPresetName").value.trim();
+      if (saveAsPreset && !newPresetName) {
+        showToast("請輸入新角色預設的顯示名稱", true);
+        return;
+      }
+
+      const bindPairId = (saveAsPreset && currentState?.is_fallback && currentState?.target_pair_id)
+        ? currentState.target_pair_id
+        : null;
+
+      $("exportModal").classList.add("hidden");
+      setLoading(true, "正在匯出不可變快照...");
+      try {
+        const res = await fetch("/api/applications/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            state: currentState,
+            company,
+            role_title,
+            job_url: $("expUrl").value.trim(),
+            notes: $("expNotes").value.trim(),
+            run_autofit: $("expAutoFit").checked,
+            save_as_preset: saveAsPreset,
+            new_preset_name: newPresetName,
+            bind_pair_id: bindPairId,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "匯出失敗");
+
+        if (data.created_preset) {
+          showToast(`快照已匯出，並已建立角色預設「${data.created_preset.name}」`);
+          await loadBank(currentLang, data.created_preset.preset_id);
+        } else {
+          showToast(`已匯出快照至 ${data.snapshot.folder}`);
+        }
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        setLoading(false);
+      }
+    });
+
+    // History Modal
+    $("btnHistory").addEventListener("click", async () => {
+      const res = await fetch("/api/applications");
+      const data = await res.json();
+      const list = $("historyList");
+      const apps = data.applications || [];
+      if (apps.length === 0) {
+        list.innerHTML = `<div class="py-8 text-center text-slate-400">尚無投遞快照紀錄</div>`;
+      } else {
+        list.innerHTML = apps
+          .map(
+            (a) => `
+          <div class="py-2.5 flex items-start justify-between gap-3">
+            <div>
+              <div class="font-bold text-slate-800 flex items-center gap-1.5">
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${a.lang === 'en' ? 'bg-indigo-100 text-indigo-700' : 'bg-sky-100 text-sky-700'}">${(a.lang || 'zh').toUpperCase()}</span>
+                <span>${escapeHtml(a.company)} · ${escapeHtml(a.role_title)}</span>
+              </div>
+              <div class="text-slate-500 mt-0.5">預設：${escapeHtml(a.preset_used)} ${a.preset_id ? `<span class="text-slate-400 font-mono">(${escapeHtml(a.preset_id)})</span>` : ''} · 時間：${escapeHtml((a.created_at || "").slice(0, 16).replace("T", " "))}</div>
+              ${a.notes ? `<div class="text-slate-600 mt-0.5">備註：${escapeHtml(a.notes)}</div>` : ""}
+              <div class="text-[11px] text-slate-400 mt-0.5 font-mono truncate max-w-lg">${escapeHtml(a.pdf_path)}</div>
+            </div>
+            <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium shrink-0">${escapeHtml(a.status)}</span>
+          </div>`
+          )
+          .join("");
+      }
+      $("historyModal").classList.remove("hidden");
+    });
+    $("closeHistoryModal").addEventListener("click", () => $("historyModal").classList.add("hidden"));
+
+    // Keyboard shortcut: Ctrl+Enter to render
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        renderPreview();
+      }
+    });
+
+    let latestCoverLetter = "";
+
+    async function loadTargetJob(jobId) {
+      try {
+        const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const job = data.job;
+        const analysis = data.analysis || {};
+
+        $("tjTitleCompany").textContent = `${job.company || ""} · ${job.title || ""}`;
+        if (analysis.match_score !== undefined) {
+          $("tjScoreBadge").textContent = `適配度 ${analysis.match_score}%`;
+          $("tjScoreBadge").classList.remove("hidden");
+        } else {
+          $("tjScoreBadge").classList.add("hidden");
+        }
+        $("tjReason").textContent = analysis.reason || "";
+
+        // Pre-fill Export Snapshot modal fields
+        if (job.company) $("expCompany").value = job.company;
+        if (job.title) $("expRole").value = job.title;
+        if (job.url) $("expUrl").value = job.url;
+
+        // Cover letter
+        if (analysis.cover_letter_104) {
+          latestCoverLetter = analysis.cover_letter_104;
+          $("btnCopyCoverLetter").classList.remove("hidden");
+        }
+
+        // Keywords & bullet hints
+        const mk = $("tjMatchedKw");
+        mk.innerHTML = (analysis.matched_keywords || [])
+          .map((k) => `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">${escapeHtml(k)}</span>`)
+          .join("") || `<span class="text-slate-400">無</span>`;
+
+        const msk = $("tjMissingKw");
+        msk.innerHTML = (analysis.missing_keywords || [])
+          .map((k) => `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">${escapeHtml(k)}</span>`)
+          .join("") || `<span class="text-slate-400">無</span>`;
+
+        const bh = $("tjBulletHints");
+        bh.innerHTML = (analysis.highlights_to_prioritize || [])
+          .map((h) => `<div>• <code class="text-indigo-700">${escapeHtml(h.id)}</code>：${escapeHtml(h.note || "")}</div>`)
+          .join("") || `<span class="text-slate-400">維持目前排序即可</span>`;
+
+        $("targetJobBar").classList.remove("hidden");
+      } catch (e) {
+        console.warn("Failed to load target job:", e);
+      }
+    }
+
+    $("btnCopyCoverLetter").addEventListener("click", async () => {
+      if (!latestCoverLetter) return;
+      await navigator.clipboard.writeText(latestCoverLetter);
+      showToast("已複製 104 自我推薦信！");
+    });
+    $("btnToggleJdDetails").addEventListener("click", () => {
+      const p = $("tjDetailsPanel");
+      const hidden = p.classList.toggle("hidden");
+      $("btnToggleJdDetails").textContent = hidden ? "展開關鍵字與建議" : "收合詳情";
+    });
+    $("btnCloseTargetJob").addEventListener("click", () => $("targetJobBar").classList.add("hidden"));
+
+    // Init (support ?job_id=...&preset=... from Edge Extension)
+    switchRightTab("pdf");
+    const initParams = new URLSearchParams(window.location.search);
+    const initPreset = initParams.get("preset");
+    const initJobId = initParams.get("job_id");
+    loadBank("zh", initPreset);
+    if (initJobId) {
+      loadTargetJob(initJobId);
+    }
+  </script>
+</body>
+</html>

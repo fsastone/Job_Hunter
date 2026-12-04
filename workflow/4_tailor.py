@@ -17,7 +17,7 @@ load_dotenv(PROJECT_ROOT / ".env")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="客製化履歷工作流")
-    parser.add_argument("--cv", type=str, choices=["v2", "v3", "v4.2", "master"], default="v4.2")
+    parser.add_argument("--cv", type=str, choices=["v2", "v3", "v4.6", "master"], default="v4.6")
     parser.add_argument("--job_id", type=int, help="指定職缺 ID")
     parser.add_argument("--render", type=str, help="手動重新渲染指定的 YAML 檔案")
     parser.add_argument("--render-all", action="store_true", help="渲染所有 output/customized 下的 YAML 檔案")
@@ -60,7 +60,7 @@ if __name__ == "__main__":
         resume_map = {
             "v2": RESUME_DIR / "my_cv_v2.yaml",
             "v3": RESUME_DIR / "my_cv_v3_TPM.yaml",
-            "v4.2": RESUME_DIR / "my_cv_v4.2.yaml",
+            "v4.6": RESUME_DIR / "my_cv_v4.6.yaml",
             "master": RESUME_DIR / "my_cv.yaml"
         }
         selected_resume = resume_map.get(args.cv)

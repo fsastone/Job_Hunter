@@ -103,19 +103,44 @@ graph TD
         - `--test`：測試模式，僅分析前 5 筆資料。
         - `--limit [數字]`：限制分析的職缺數量。
 
+6.  **Resume Studio 視覺化履歷工作台 ＋ 單頁自動收斂引擎**
+    - **啟動工作台**：`python workflow/studio.py`（預設開啟 `http://127.0.0.1:8765`）
+    - **說明**：
+        - **雙語分庫與不可變 ID 配對**：透過中文母庫（`master_bank.yaml`）與英文母庫（`master_bank_en.yaml`）分離管理，頂部提供「中文 / EN」高層級切換；角色預設可於網頁自由重新命名而不影響中英配對，未建立對應英文版時自動 Fallback 至預設英文模板並保留配對 ID。
+        - **拖曳編輯與即時預覽**：左側支援模組與列點拖曳排序、開關勾選、行內微調與版面參數滑桿；右側提供 **PDF 即時預覽**、**104 無 Markdown 純文字（分段一鍵複製）**與 **Raw YAML** 三分頁切換，搭配孤行提醒與**一鍵自動收斂 1 頁**。
+        - **成對投遞快照與派生角色**：匯出投遞快照時會將同天同公司職稱的中英文 YAML、PDF 與 `resume_104.txt` 歸檔至同一個 `output/applications/` 資料夾並寫入 SQLite `applications` 表；匯出視窗可選配「同時另存為新角色預設／配對英文角色」。
+    - **獨立 CLI 自動收斂引擎**：
+        - `python backend/logic/resume/auto_fit.py backend/logic/resume/my_cv_v4.7_CMPM.yaml --out-pdf output/autofit.pdf`
+        - 透過 PyMuPDF 量測頁數、垂直填滿率、覆蓋率與孤行，並分階段微調間距與字體（附美感護欄下限）自動收斂為 1 頁。
+
+7.  **Microsoft Edge（／Chrome）職缺擷取插件**
+    - **位置**：`extension/`（Manifest V3，無需打包、免上架商店）
+    - **安裝方式（Microsoft Edge）**：
+        1. 在 Edge 網址列輸入 `edge://extensions` 並開啟右側的 **「開發人員模式」**。
+        2. 點選 **「載入解壓縮」**，選擇本專案下的 `extension` 資料夾即可完成安裝。
+    - **使用流程**：
+        1. 啟動本機 Resume Studio（`python workflow/studio.py`）。
+        2. 在 Edge 瀏覽 **104、LinkedIn、Cake 或 Yourator** 職缺頁面時，點選工具列上的「Job Hunter Edge 助手」圖示。
+        3. 插件會自動擷取公司、職稱與完整 JD → 點選 **「🔍 擷取並 AI 分析」**，由 Gemini 依據真實母庫推薦最適合的角色預設、列出關鍵字命中／缺口，並生成不浮誇的 **104 自我推薦信**（可一鍵複製）。
+        4. 點選 **「🚀 在 Resume Studio 開啟客製化」**，自動帶入推薦角色、目標職缺上下文列，並預填匯出快照所需的公司與職稱欄位。
+
 ## 專案結構
 ```text
 Job_Hunter/
 ├── backend/
-│   ├── core/           # 資料庫與配置邏輯
+│   ├── api/            # Resume Studio FastAPI 後端 (studio_server.py)
+│   ├── core/           # 資料庫與配置邏輯 (jobs + applications 表)
 │   ├── logic/          # 核心業務邏輯
 │   │   ├── analyzer/   # 職缺評分與分析
 │   │   ├── parser/     # HTML 解析與資料清洗
-│   │   ├── resume/     # 履歷客製化與渲染邏輯
+│   │   ├── resume/     # 履歷母庫 (master_bank*.yaml)、自動收斂引擎 (auto_fit.py) 與 JD 分析 (job_analyzer.py)
 │   │   └── scraper/    # 各平台爬蟲實現
 │   └── data/           # 職缺資料庫與 JSON 封存
-├── workflow/           # 順序執行管線腳本 (1-5)
+├── extension/          # Microsoft Edge / Chrome Manifest V3 職缺擷取插件
+├── frontend/           # Resume Studio 拖曳編輯與即時預覽前端 (index.html)
+├── workflow/           # 管線腳本 (1-5) 與 studio.py 啟動器
 ├── output/             # 生成結果
+│   ├── applications/   # 不可變投遞快照 (依日期/公司/職稱歸檔 YAML + PDF)
 │   ├── customized/     # AI 生成的客製化 YAML 履歷 (待手動調整)
 │   ├── resumes/        # 最終渲染的 PDF 履歷
 │   └── reports/        # 市場分析報告

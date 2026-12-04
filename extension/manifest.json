@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Job Hunter · JD 擷取與履歷助手",
+  "version": "1.0.0",
+  "description": "在 104、LinkedIn、Cake、Yourator 瀏覽職缺時一鍵擷取完整 JD，傳送至本機 Job Hunter Resume Studio 進行 AI 推薦角色分析與 104 自我推薦信生成。",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8765/*",
+    "http://localhost:8765/*"
+  ],
+  "action": {
+    "default_title": "Job Hunter JD 擷取助手",
+    "default_popup": "popup.html"
+  }
+}
