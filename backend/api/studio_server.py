@@ -1,20 +1,20 @@
 """
-FastAPI Backend for Job Hunter Resume Studio (Bilingual + Paired Presets + 104 Plain Text).
+FastAPI Backend for Job Hunter Resume Studio (v2.0).
 
-Provides endpoints for:
-- Loading/saving ZH & EN master banks with immutable preset ID pairing & fallback
-- Renaming presets cleanly without breaking ZH <-> EN links
-- Live RenderCV compilation + PyMuPDF layout telemetry + 104 Markdown-free plain text
-- One-click Auto-Fit 1-page convergence
-- Paired Application Snapshot export (with optional save-as-new/paired preset) & history
+Architecture:
+- Edge Extension -> 0-token local dual scoring (CompanyScorer + scoring_keywords.yaml)
+- SQLite Job Lifecycle -> 7-day auto-cleanup (delete unused, archive used) + full UI CRUD
+- Resume Studio -> Select preset first, then single-shot LLM call (gemini-3.5-flash-lite)
+  sending ONLY the selected resume + JD for bullet advice + 104 cover letter
 """
 
 from __future__ import annotations
 
 import io
+import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import yaml
 from fastapi import FastAPI, HTTPException, Query
@@ -39,9 +39,14 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from backend.core.database import (
+    cleanup_stale_jobs,
+    delete_saved_job,
     get_job_by_id,
     init_db,
     list_application_snapshots,
+    list_saved_jobs,
+    update_job_analysis,
+    update_saved_job,
     upsert_captured_job,
 )
 from backend.logic.resume.auto_fit import (
@@ -60,14 +65,23 @@ from backend.logic.resume.bank_manager import (
     rename_preset,
     sync_state_back_to_bank,
 )
-from backend.logic.resume.job_analyzer import analyze_job_against_bank
+from backend.logic.resume.job_analyzer import (
+    DEFAULT_USER_PROMPT_GUIDANCE,
+    analyze_selected_resume_for_job,
+    load_prompt_guidance,
+    save_prompt_guidance,
+)
+from backend.logic.resume.local_scorer import (
+    load_keywords_config,
+    save_keywords_config,
+    score_job_locally,
+)
 
 FRONTEND_HTML = PROJECT_ROOT / "frontend" / "index.html"
 PREVIEW_PDF_PATH = PROJECT_ROOT / "output" / ".studio_preview.pdf"
 
-app = FastAPI(title="Job Hunter Resume Studio", version="1.1.0")
+app = FastAPI(title="Job Hunter Resume Studio", version="2.0.0")
 
-# Allow local browser extension (Edge / Chrome) & localhost calls
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -100,23 +114,53 @@ class ExportSnapshotPayload(BaseModel):
     bind_pair_id: Optional[str] = None
 
 
-class CaptureJobPayload(BaseModel):
-    url: str
-    title: str
-    company: str
+class JobScorePayload(BaseModel):
+    url: str = ""
+    title: str = ""
+    company: str = ""
     description: str = ""
     requirements: str = ""
     location: str = ""
     salary_raw: str = ""
     source: str = "edge_extension"
-    run_analysis: bool = True
-    use_ai: bool = True
+
+
+class UpdateJobPayload(BaseModel):
+    title: Optional[str] = None
+    company: Optional[str] = None
+    location: Optional[str] = None
+    salary_raw: Optional[str] = None
+    url: Optional[str] = None
+    description: Optional[str] = None
+    requirements: Optional[str] = None
+    lifecycle_status: Optional[str] = None
+
+
+class KeywordsConfigPayload(BaseModel):
+    weights: Dict[str, int]
+    target_companies: List[str] = []
+    core_keywords: List[str]
+    bonus_keywords: List[str]
+    red_flag_keywords: List[str]
+
+
+class AiAnalyzePayload(BaseModel):
+    state: Dict[str, Any]
+    model: Optional[str] = None
+
+
+class PromptConfigPayload(BaseModel):
+    prompt_text: str
 
 
 @app.on_event("startup")
 def _startup():
     init_db()
     PREVIEW_PDF_PATH.parent.mkdir(parents=True, exist_ok=True)
+    # Automatically enforce 7-day DB lifecycle policy on startup
+    res = cleanup_stale_jobs(days=7)
+    if res["deleted"] or res["archived"]:
+        print(f"[DB Cleanup] 啟動自動清洗（7天規則）：刪除 {res['deleted']} 筆未製作履歷職缺，封存 {res['archived']} 筆已製作履歷職缺。")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -126,6 +170,14 @@ def serve_ui():
     return HTMLResponse(content=FRONTEND_HTML.read_text(encoding="utf-8"))
 
 
+@app.get("/api/health")
+def health_check():
+    return {"status": "ok", "service": "Job Hunter Resume Studio", "version": "2.0.0"}
+
+
+# ---------------------------------------------------------------------------
+# Master Bank & Rendering
+# ---------------------------------------------------------------------------
 @app.get("/api/bank")
 def get_bank_workspace(
     lang: str = Query(default="zh", pattern="^(zh|en)$"),
@@ -167,6 +219,17 @@ def api_rename_preset(payload: RenamePresetPayload):
         return {"success": True, "renamed": res}
     except (ValueError, KeyError) as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/bank/save")
+def save_to_bank(payload: StatePayload):
+    try:
+        lang = payload.state.get("lang", "zh")
+        sync_state_back_to_bank(payload.state, lang=lang)
+        bank_file = "master_bank_en.yaml" if lang == "en" else "master_bank.yaml"
+        return {"success": True, "message": f"已同步儲存至 {bank_file}"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -213,17 +276,6 @@ def run_autofit(payload: StatePayload):
     }
 
 
-@app.post("/api/bank/save")
-def save_to_bank(payload: StatePayload):
-    try:
-        lang = payload.state.get("lang", "zh")
-        sync_state_back_to_bank(payload.state, lang=lang)
-        bank_file = "master_bank_en.yaml" if lang == "en" else "master_bank.yaml"
-        return {"success": True, "message": f"已同步儲存至 {bank_file}"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
 @app.get("/api/preview.pdf")
 def get_preview_pdf():
     if not PREVIEW_PDF_PATH.exists():
@@ -235,6 +287,9 @@ def get_preview_pdf():
     )
 
 
+# ---------------------------------------------------------------------------
+# Application Snapshots
+# ---------------------------------------------------------------------------
 @app.post("/api/applications/export")
 def export_application(payload: ExportSnapshotPayload):
     if not payload.company.strip() or not payload.role_title.strip():
@@ -245,7 +300,6 @@ def export_application(payload: ExportSnapshotPayload):
     preset_name = payload.state.get("preset_name", preset_id)
     created_preset = None
 
-    # Optional: Save this tailored version as a new preset (or bind to target_pair_id)
     if payload.save_as_preset:
         target_name = payload.new_preset_name.strip()
         if not target_name:
@@ -295,15 +349,47 @@ def get_applications():
     return {"applications": list_application_snapshots(limit=50)}
 
 
-@app.get("/api/health")
-def health_check():
-    return {"status": "ok", "service": "Job Hunter Resume Studio", "version": "1.2.0"}
+# ---------------------------------------------------------------------------
+# Local Keywords Config (Editable in Studio UI)
+# ---------------------------------------------------------------------------
+@app.get("/api/keywords")
+def get_keywords():
+    return load_keywords_config()
+
+
+@app.put("/api/keywords")
+def update_keywords(payload: KeywordsConfigPayload):
+    saved = save_keywords_config(payload.model_dump())
+    return {"success": True, "config": saved}
+
+
+@app.get("/api/prompt")
+def get_ai_prompt():
+    return {
+        "prompt_text": load_prompt_guidance(),
+        "default_prompt": DEFAULT_USER_PROMPT_GUIDANCE,
+    }
+
+
+@app.put("/api/prompt")
+def update_ai_prompt(payload: PromptConfigPayload):
+    saved = save_prompt_guidance(payload.prompt_text)
+    return {"success": True, "prompt_text": saved}
+
+
+# ---------------------------------------------------------------------------
+# Jobs: 0-Token Score, Capture, CRUD, 7-Day Cleanup, and Single-Shot AI Call
+# ---------------------------------------------------------------------------
+@app.post("/api/jobs/score")
+def score_job_zero_token(payload: JobScorePayload):
+    """Instant 0-token local dual scoring for Edge Extension popup (no DB write)."""
+    local_res = score_job_locally(payload.model_dump())
+    return {"success": True, "analysis": local_res}
 
 
 @app.post("/api/jobs/capture")
-def capture_job_from_extension(payload: CaptureJobPayload):
-    import json
-
+def capture_job_from_extension(payload: JobScorePayload):
+    """Save job to SQLite with 0-token local score (NO LLM call)."""
     if not payload.title.strip() or not payload.url.strip():
         raise HTTPException(status_code=400, detail="職缺標題與網址不可為空")
 
@@ -317,9 +403,7 @@ def capture_job_from_extension(payload: CaptureJobPayload):
         "salary_raw": payload.salary_raw.strip(),
     }
 
-    analysis = None
-    if payload.run_analysis:
-        analysis = analyze_job_against_bank(job_dict, use_ai=payload.use_ai)
+    local_analysis = score_job_locally(job_dict)
 
     job_id = upsert_captured_job(
         url=job_dict["url"],
@@ -330,22 +414,39 @@ def capture_job_from_extension(payload: CaptureJobPayload):
         location=job_dict["location"],
         salary_raw=job_dict["salary_raw"],
         source_tag=payload.source,
-        analysis_json=json.dumps(analysis, ensure_ascii=False) if analysis else "",
+        analysis_json=json.dumps(local_analysis, ensure_ascii=False),
+        final_score=local_analysis["match_score"],
     )
 
-    rec_preset = analysis.get("recommended_preset_id", "CMPM") if analysis else "CMPM"
     return {
         "success": True,
         "job_id": job_id,
-        "analysis": analysis,
-        "studio_url": f"http://127.0.0.1:8765/?job_id={job_id}&preset={rec_preset}",
+        "analysis": local_analysis,
+        "studio_url": f"http://127.0.0.1:8765/?job_id={job_id}",
     }
+
+
+@app.get("/api/jobs")
+def api_list_jobs(
+    status: str = Query(default="active", pattern="^(active|archived)$"),
+    q: str = Query(default=""),
+):
+    rows = list_saved_jobs(status=status, query=q, limit=150)
+    # Attach parsed local analysis if present
+    for r in rows:
+        raw = r.get("analysis_tags") or ""
+        if raw.startswith("{"):
+            try:
+                r["analysis"] = json.loads(raw)
+            except Exception:
+                r["analysis"] = None
+        else:
+            r["analysis"] = None
+    return {"jobs": rows}
 
 
 @app.get("/api/jobs/{job_id}")
 def get_captured_job(job_id: int):
-    import json
-
     job = get_job_by_id(job_id)
     if not job:
         raise HTTPException(status_code=404, detail=f"找不到職缺 ID: {job_id}")
@@ -358,4 +459,75 @@ def get_captured_job(job_id: int):
         except Exception:
             analysis = None
 
+    # If no local score cached yet, compute on the fly (0 tokens)
+    if not analysis:
+        analysis = score_job_locally(job)
+
     return {"job": job, "analysis": analysis}
+
+
+@app.put("/api/jobs/{job_id}")
+def api_update_job(job_id: int, payload: UpdateJobPayload):
+    fields = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if not update_saved_job(job_id, fields):
+        raise HTTPException(status_code=404, detail=f"找不到職缺 ID: {job_id}")
+    # Re-score locally if title/company/description changed
+    job = get_job_by_id(job_id)
+    if job:
+        local_res = score_job_locally(job)
+        # Preserve any existing AI cover letter if present
+        raw = job.get("analysis_tags") or ""
+        if raw.startswith("{"):
+            try:
+                prev = json.loads(raw)
+                if prev.get("ai_result"):
+                    local_res["ai_result"] = prev["ai_result"]
+            except Exception:
+                pass
+        update_job_analysis(job_id, json.dumps(local_res, ensure_ascii=False), local_res["match_score"])
+    return {"success": True}
+
+
+@app.delete("/api/jobs/{job_id}")
+def api_delete_job(job_id: int):
+    if not delete_saved_job(job_id):
+        raise HTTPException(status_code=404, detail=f"找不到職缺 ID: {job_id}")
+    return {"success": True}
+
+
+@app.post("/api/jobs/cleanup")
+def api_cleanup_jobs(days: int = Query(default=7, ge=1, le=365)):
+    res = cleanup_stale_jobs(days=days)
+    return {"success": True, "cleanup": res}
+
+
+@app.post("/api/jobs/{job_id}/ai-analyze")
+def api_single_shot_ai_analyze(job_id: int, payload: AiAnalyzePayload):
+    """
+    Single-shot LLM call from Resume Studio AFTER user selected the target resume preset.
+    Sends ONLY the selected resume state + target JD to gemini-3.5-flash-lite.
+    """
+    job = get_job_by_id(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail=f"找不到職缺 ID: {job_id}")
+
+    ai_res = analyze_selected_resume_for_job(job, payload.state, model_override=payload.model)
+    if not ai_res.get("success"):
+        raise HTTPException(status_code=502, detail=f"LLM 分析失敗: {ai_res.get('error', 'unknown')}")
+
+    # Merge AI result into stored analysis_tags alongside local score
+    existing = {}
+    raw = job.get("analysis_tags") or ""
+    if raw.startswith("{"):
+        try:
+            existing = json.loads(raw)
+        except Exception:
+            existing = {}
+    if not existing:
+        existing = score_job_locally(job)
+
+    existing["ai_result"] = ai_res
+    existing["ai_preset_used"] = payload.state.get("preset_name", payload.state.get("preset_key", ""))
+    update_job_analysis(job_id, json.dumps(existing, ensure_ascii=False))
+
+    return {"success": True, "analysis": existing, "ai_result": ai_res}

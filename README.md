@@ -95,34 +95,29 @@ graph TD
         - `--render [YAML路徑]`：手動渲染指定的 YAML 檔案為 PDF。
         - `--render-all`：渲染 `output/customized` 目錄下所有的 YAML 檔案為 PDF。
 
-5.  **市場洞察分析**
-    - **位置**：`python workflow/5_report.py`
-    - **說明**：彙整所有已掃描的高價值職缺，由 AI 生成包含「技能缺口分析」、「關鍵字建議」與「面試策略」的繁體中文報告。
-    - **參數**：
-        - `--cv [版本]`：指定對比的個人履歷版本。
-        - `--test`：測試模式，僅分析前 5 筆資料。
-        - `--limit [數字]`：限制分析的職缺數量。
-
-6.  **Resume Studio 視覺化履歷工作台 ＋ 單頁自動收斂引擎**
-    - **啟動工作台**：`python workflow/studio.py`（預設開啟 `http://127.0.0.1:8765`）
+5.  **Resume Studio 視覺化履歷工作台 ＋ 單頁自動收斂引擎**
+    - **啟動工作台**：`python workflow/studio.py`（預設開啟 `http://127.0.0.1:8765`，啟動時會自動執行 7 天 SQLite 職缺清洗）
     - **說明**：
         - **雙語分庫與不可變 ID 配對**：透過中文母庫（`master_bank.yaml`）與英文母庫（`master_bank_en.yaml`）分離管理，頂部提供「中文 / EN」高層級切換；角色預設可於網頁自由重新命名而不影響中英配對，未建立對應英文版時自動 Fallback 至預設英文模板並保留配對 ID。
         - **拖曳編輯與即時預覽**：左側支援模組與列點拖曳排序、開關勾選、行內微調與版面參數滑桿；右側提供 **PDF 即時預覽**、**104 無 Markdown 純文字（分段一鍵複製）**與 **Raw YAML** 三分頁切換，搭配孤行提醒與**一鍵自動收斂 1 頁**。
+        - **已存職缺與投遞紀錄（含 7 天自動清洗）**：頂部提供 **「📋 已存職缺」**（內含 **進行中／已封存／投遞紀錄** 三分頁，支援網頁直接編輯、封存、刪除與一鍵載入對應）；超過 7 天未製作履歷的職缺會自動刪除，曾製作過履歷者自動標記封存保留。
+        - **統一設定中心（AI 模型／Prompt／關鍵字評分）**：透過頂部 **「⚙️ 設定」** 切換 Gemini 分析模型、微調 `ai_prompt_template.md` Prompt 規則，並編輯 `scoring_keywords.yaml`（目標名企白名單、核心詞、次要詞、紅旗扣分詞與企業／百萬年薪權重），結合 `CompanyScorer` 實現 0 Token 即時評分。
+        - **並排比對式 AI 建議與 104 自薦信**：選定好要投遞的角色預設後，在目標職缺列點擊 **「✨ AI 分析建議」**（已有舊紀錄會先詢問是否覆蓋），單次呼叫即可在比對視窗中逐項審閱並一鍵套用 **摘要修改、工作經歷順序、單條經歷微調**，並查看「缺口關鍵字與建議補充區塊」及複製 **104 自我推薦信**。
         - **成對投遞快照與派生角色**：匯出投遞快照時會將同天同公司職稱的中英文 YAML、PDF 與 `resume_104.txt` 歸檔至同一個 `output/applications/` 資料夾並寫入 SQLite `applications` 表；匯出視窗可選配「同時另存為新角色預設／配對英文角色」。
     - **獨立 CLI 自動收斂引擎**：
         - `python backend/logic/resume/auto_fit.py backend/logic/resume/my_cv_v4.7_CMPM.yaml --out-pdf output/autofit.pdf`
         - 透過 PyMuPDF 量測頁數、垂直填滿率、覆蓋率與孤行，並分階段微調間距與字體（附美感護欄下限）自動收斂為 1 頁。
 
-7.  **Microsoft Edge（／Chrome）職缺擷取插件**
+6.  **Microsoft Edge（／Chrome）職缺擷取插件**
     - **位置**：`extension/`（Manifest V3，無需打包、免上架商店）
     - **安裝方式（Microsoft Edge）**：
         1. 在 Edge 網址列輸入 `edge://extensions` 並開啟右側的 **「開發人員模式」**。
         2. 點選 **「載入解壓縮」**，選擇本專案下的 `extension` 資料夾即可完成安裝。
     - **使用流程**：
         1. 啟動本機 Resume Studio（`python workflow/studio.py`）。
-        2. 在 Edge 瀏覽 **104、LinkedIn、Cake 或 Yourator** 職缺頁面時，點選工具列上的「Job Hunter Edge 助手」圖示。
-        3. 插件會自動擷取公司、職稱與完整 JD → 點選 **「🔍 擷取並 AI 分析」**，由 Gemini 依據真實母庫推薦最適合的角色預設、列出關鍵字命中／缺口，並生成不浮誇的 **104 自我推薦信**（可一鍵複製）。
-        4. 點選 **「🚀 在 Resume Studio 開啟客製化」**，自動帶入推薦角色、目標職缺上下文列，並預填匯出快照所需的公司與職稱欄位。
+        2. 在 Edge 瀏覽 **104、LinkedIn、Cake 或 Yourator** 單一職缺詳情頁時，點選工具列上的「Job Hunter Edge 助手」圖示（非職缺頁會自動略過評分）。
+        3. 插件會自動擷取公司、職稱與完整 JD，並於 **0.1 秒內完成 0 Token 本地評分**（以統一彩色標籤顯示年薪破百、上市櫃／外商／目標名企、核心與次要關鍵字、紅旗警示）。
+        4. 覺得適合時點選 **「🚀 存檔並進入 Studio」**，進到 Studio 確認角色後再點擊 **「✨ AI 分析建議」**。
 
 ## 專案結構
 ```text
@@ -138,7 +133,7 @@ Job_Hunter/
 │   └── data/           # 職缺資料庫與 JSON 封存
 ├── extension/          # Microsoft Edge / Chrome Manifest V3 職缺擷取插件
 ├── frontend/           # Resume Studio 拖曳編輯與即時預覽前端 (index.html)
-├── workflow/           # 管線腳本 (1-5) 與 studio.py 啟動器
+├── workflow/           # 管線腳本 (1-4) 與 studio.py 啟動器
 ├── output/             # 生成結果
 │   ├── applications/   # 不可變投遞快照 (依日期/公司/職稱歸檔 YAML + PDF)
 │   ├── customized/     # AI 生成的客製化 YAML 履歷 (待手動調整)

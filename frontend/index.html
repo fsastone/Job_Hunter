@@ -41,8 +41,11 @@
     </div>
 
     <div class="flex items-center gap-2">
-      <button id="btnHistory" class="text-xs px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium transition">
-        投遞紀錄
+      <button id="btnSavedJobs" class="text-xs px-3 py-1.5 rounded-md border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium transition">
+        📋 已存職缺
+      </button>
+      <button id="btnKeywordsModal" class="text-xs px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium transition">
+        ⚙️ 設定
       </button>
       <button id="btnSaveBank" title="將目前修改的內容與排序更新至母庫基準" class="text-xs px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium transition">
         儲存回母庫
@@ -59,37 +62,22 @@
     <span class="text-[11px] text-blue-600">微調完畢後，可於「匯出投遞快照」勾選綁定為配對英文角色</span>
   </div>
 
-  <!-- Target JD Context Bar (populated when opened from Edge Extension ?job_id=...) -->
+  <!-- Target JD Context Bar (clean, zero redundant buttons) -->
   <div id="targetJobBar" class="hidden bg-indigo-50/90 border-b border-indigo-200 px-4 py-2 text-xs text-indigo-950 shrink-0">
     <div class="flex items-center justify-between gap-3 flex-wrap">
       <div class="flex items-center gap-2 flex-wrap">
         <span class="font-bold text-indigo-700">🎯 目標職缺：</span>
         <span id="tjTitleCompany" class="font-semibold"></span>
         <span id="tjScoreBadge" class="px-2 py-0.5 rounded-full bg-indigo-600 text-white font-bold text-[11px]"></span>
-        <span id="tjReason" class="text-indigo-800"></span>
       </div>
       <div class="flex items-center gap-2">
-        <button id="btnCopyCoverLetter" class="hidden px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-[11px] transition">
-          📋 複製 104 自我推薦信
+        <button id="btnRunAiSingleShot" class="px-3 py-1 rounded-md bg-violet-600 hover:bg-violet-700 text-white font-medium text-[11px] shadow-sm transition">
+          ✨ AI 分析建議
         </button>
-        <button id="btnToggleJdDetails" class="px-2 py-1 rounded-md border border-indigo-300 bg-white hover:bg-indigo-100 text-indigo-700 text-[11px]">
-          展開關鍵字與建議
+        <button id="btnOpenAiDiff" class="px-2.5 py-1 rounded-md border border-indigo-300 bg-white hover:bg-indigo-50 text-indigo-700 font-medium text-[11px] transition">
+          檢視比對建議
         </button>
         <button id="btnCloseTargetJob" class="text-indigo-400 hover:text-indigo-700 text-sm px-1" title="關閉目標職缺列">&times;</button>
-      </div>
-    </div>
-    <div id="tjDetailsPanel" class="hidden mt-2 pt-2 border-t border-indigo-200/80 grid grid-cols-3 gap-3 text-[11px]">
-      <div>
-        <div class="font-bold text-emerald-700 mb-1">✅ 已命中關鍵字</div>
-        <div id="tjMatchedKw" class="flex flex-wrap gap-1"></div>
-      </div>
-      <div>
-        <div class="font-bold text-amber-700 mb-1">⚠️ JD 提及但可加強</div>
-        <div id="tjMissingKw" class="flex flex-wrap gap-1"></div>
-      </div>
-      <div>
-        <div class="font-bold text-indigo-700 mb-1">💡 建議往前提的經歷</div>
-        <div id="tjBulletHints" class="space-y-0.5 text-slate-700"></div>
       </div>
     </div>
   </div>
@@ -295,14 +283,256 @@
     </div>
   </div>
 
-  <!-- History Modal -->
-  <div id="historyModal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center">
-    <div class="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[80vh] flex flex-col p-5">
+  <!-- Saved Jobs & Application History Modal (Unified with 3 Tabs) -->
+  <div id="savedJobsModal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center">
+    <div class="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[85vh] flex flex-col p-5">
       <div class="flex items-center justify-between mb-3">
-        <h3 class="font-bold text-slate-900 text-base">履歷投遞快照紀錄（SQLite）</h3>
-        <button id="closeHistoryModal" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+        <div class="flex items-center gap-3">
+          <h3 class="font-bold text-slate-900 text-base">📋 已存職缺與投遞紀錄</h3>
+          <div class="inline-flex rounded-md border border-slate-300 bg-slate-100 p-0.5 text-xs font-medium">
+            <button id="sjTabActive" class="px-2.5 py-1 rounded bg-white text-slate-900 shadow-sm">進行中</button>
+            <button id="sjTabArchived" class="px-2.5 py-1 rounded text-slate-500 hover:text-slate-800">已封存</button>
+            <button id="sjTabHistory" class="px-2.5 py-1 rounded text-slate-500 hover:text-slate-800">投遞紀錄</button>
+          </div>
+        </div>
+        <button id="closeSavedJobsModal" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
       </div>
-      <div id="historyList" class="flex-1 overflow-y-auto custom-scroll divide-y divide-slate-100 text-xs"></div>
+
+      <div id="sjJobsToolbar" class="flex items-center justify-between gap-2 mb-3">
+        <input id="sjSearchInput" type="text" placeholder="搜尋公司、職稱或地點..." class="flex-1 text-xs border border-slate-300 rounded-lg px-3 py-1.5" />
+        <button id="btnRunCleanup" title="超過 7 天未製作履歷自動刪除；超過 7 天已製作履歷自動封存" class="text-xs px-3 py-1.5 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 font-medium">
+          🧹 執行 7 天清洗
+        </button>
+      </div>
+
+      <!-- Inline Edit Job Form (hidden unless editing) -->
+      <div id="sjEditForm" class="hidden mb-3 p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2 text-xs">
+        <div class="font-bold text-slate-700">✏️ 編輯職缺 #<span id="sjEditId"></span></div>
+        <div class="grid grid-cols-4 gap-2">
+          <input id="sjEditCompany" type="text" placeholder="公司名稱" class="border border-slate-300 rounded px-2 py-1" />
+          <input id="sjEditTitle" type="text" placeholder="職稱" class="border border-slate-300 rounded px-2 py-1" />
+          <input id="sjEditLocation" type="text" placeholder="地點" class="border border-slate-300 rounded px-2 py-1" />
+          <input id="sjEditSalary" type="text" placeholder="薪資" class="border border-slate-300 rounded px-2 py-1" />
+        </div>
+        <textarea id="sjEditDesc" rows="3" placeholder="JD 內容" class="w-full border border-slate-300 rounded p-2"></textarea>
+        <div class="flex justify-end gap-2">
+          <button id="sjCancelEdit" class="px-2.5 py-1 rounded border border-slate-300 bg-white">取消</button>
+          <button id="sjSaveEdit" class="px-3 py-1 rounded bg-blue-600 text-white font-medium">儲存修改</button>
+        </div>
+      </div>
+
+      <div id="savedJobsList" class="flex-1 overflow-y-auto custom-scroll divide-y divide-slate-100 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Unified Settings Modal (AI Model + Prompt + Scoring Keywords) -->
+  <div id="keywordsModal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[88vh] flex flex-col p-5 space-y-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-slate-900 text-base">⚙️ 設定</h3>
+          <p class="text-[11px] text-slate-500">統一管理 AI 模型、分析與自薦信 Prompt，以及職缺關鍵字評分權重。</p>
+        </div>
+        <button id="closeKeywordsModal" class="text-slate-400 hover:text-slate-600 text-lg">&times;</button>
+      </div>
+
+      <div class="space-y-3 overflow-y-auto custom-scroll flex-1 pr-1 text-xs">
+        <!-- AI Model -->
+        <div class="bg-violet-50 border border-violet-200 rounded-lg p-3 flex items-center justify-between gap-3">
+          <div>
+            <div class="font-bold text-violet-900">🤖 AI 分析模型</div>
+            <div class="text-[11px] text-violet-700">API Key 由專案根目錄 .env 讀取</div>
+          </div>
+          <select id="aiModelSelect" class="text-xs border border-violet-300 rounded-md px-2.5 py-1.5 bg-white text-violet-950 font-semibold focus:outline-none focus:ring-2 focus:ring-violet-500">
+            <option value="gemini-3.5-flash-lite">輕量快速版（預設）</option>
+            <option value="gemini-3-flash-preview">高階語意版</option>
+            <option value="gemini-2.5-flash-lite">穩定備援版</option>
+            <option value="gemini-2.5-flash">標準平衡版</option>
+          </select>
+        </div>
+
+        <!-- Editable AI Prompt -->
+        <div class="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label class="font-bold text-slate-800">📝 AI 分析與自薦信 Prompt 規則</label>
+            <button id="btnResetPrompt" type="button" class="text-[11px] text-blue-600 hover:underline">恢復預設</button>
+          </div>
+          <textarea id="aiPromptTextarea" rows="5" class="w-full text-xs leading-relaxed border border-slate-300 rounded-lg p-2 bg-white text-slate-800"></textarea>
+        </div>
+
+        <!-- Scoring Weights -->
+        <div class="grid grid-cols-5 gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+          <div>
+            <label class="block text-slate-500 mb-0.5">基礎分</label>
+            <input id="kwBase" type="number" class="w-full border border-slate-300 rounded px-2 py-1 bg-white" />
+          </div>
+          <div>
+            <label class="block text-emerald-700 mb-0.5">核心詞 (+)</label>
+            <input id="kwCoreW" type="number" class="w-full border border-slate-300 rounded px-2 py-1 bg-white" />
+          </div>
+          <div>
+            <label class="block text-sky-700 mb-0.5">次要詞 (+)</label>
+            <input id="kwBonusW" type="number" class="w-full border border-slate-300 rounded px-2 py-1 bg-white" />
+          </div>
+          <div>
+            <label class="block text-purple-700 mb-0.5">企業/名企 (+)</label>
+            <input id="kwCompW" type="number" class="w-full border border-slate-300 rounded px-2 py-1 bg-white" />
+          </div>
+          <div>
+            <label class="block text-amber-700 mb-0.5">年薪破百 (+)</label>
+            <input id="kwSal1mW" type="number" class="w-full border border-slate-300 rounded px-2 py-1 bg-white" />
+          </div>
+          <div>
+            <label class="block text-slate-600 mb-0.5">待遇面議 (+)</label>
+            <input id="kwSalNegW" type="number" class="w-full border border-slate-300 rounded px-2 py-1 bg-white" />
+          </div>
+          <div>
+            <label class="block text-rose-700 mb-0.5">紅旗詞 (-)</label>
+            <input id="kwRedW" type="number" class="w-full border border-slate-300 rounded px-2 py-1 bg-white" />
+          </div>
+          <div>
+            <label class="block text-rose-800 mb-0.5">黑名單 (-)</label>
+            <input id="kwBlackW" type="number" class="w-full border border-slate-300 rounded px-2 py-1 bg-white" />
+          </div>
+          <div class="col-span-2 flex items-end text-[11px] text-slate-500 pb-1">
+            燈號：🟢 ≥75分 · 🟡 50~74分 · 🔴 &lt;50分
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-bold text-purple-700 mb-1">🏆 目標名企／外商白名單</label>
+          <textarea id="kwTargetCompList" rows="3" class="w-full border border-slate-300 rounded-lg p-2"></textarea>
+        </div>
+        <div>
+          <label class="block font-bold text-emerald-700 mb-1">🟢 核心加分詞</label>
+          <textarea id="kwCoreList" rows="2" class="w-full border border-slate-300 rounded-lg p-2"></textarea>
+        </div>
+        <div>
+          <label class="block font-bold text-sky-700 mb-1">🔵 次要加分詞</label>
+          <textarea id="kwBonusList" rows="2" class="w-full border border-slate-300 rounded-lg p-2"></textarea>
+        </div>
+        <div>
+          <label class="block font-bold text-rose-700 mb-1">🔴 紅旗扣分詞</label>
+          <textarea id="kwRedList" rows="2" class="w-full border border-slate-300 rounded-lg p-2"></textarea>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <button id="cancelKeywordsModal" class="text-xs px-3 py-1.5 rounded-md border border-slate-300 hover:bg-slate-100">取消</button>
+        <button id="saveKeywordsBtn" class="text-xs px-4 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-medium">儲存設定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Before/After Diff & Apply Modal -->
+  <div id="aiDiffModal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
+        <div>
+          <h3 class="font-bold text-slate-900 text-base">✨ AI 履歷修改比對建議（局部審閱與一鍵套用）</h3>
+          <p id="aiDiffSubtitle" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button id="closeAiDiffModal" class="text-slate-400 hover:text-slate-700 text-xl px-2">&times;</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto custom-scroll p-5 space-y-5 text-xs">
+        <!-- 0. Matched Keywords & Scoring Summary -->
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-slate-800">命中關鍵字與條件標籤</span>
+            <span id="diffScoreReason" class="text-[11px] text-slate-500"></span>
+          </div>
+          <div id="diffMatchedTags" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- Notice if AI hasn't been run yet or old schema -->
+        <div id="diffAiEmptyNotice" class="hidden rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-center text-indigo-900 space-y-1">
+          <div id="diffAiEmptyText" class="font-semibold">尚未執行 AI 分析</div>
+          <div class="text-[11px] text-indigo-700">點擊目標職缺列的「✨ AI 分析建議」即可產生摘要修改對照、工作經歷排序與微調建議、以及 104 自我推薦信。</div>
+        </div>
+
+        <div id="diffAiContentWrap" class="space-y-5">
+          <!-- 1. Summary Diff -->
+          <div id="diffSummaryCard" class="hidden rounded-xl border border-slate-200 overflow-hidden">
+            <div class="bg-slate-100 px-4 py-2 flex items-center justify-between">
+              <div>
+                <span class="font-bold text-slate-800 text-sm">1. 📝 摘要介紹修改建議</span>
+                <span id="diffSummaryReason" class="ml-2 text-slate-600"></span>
+              </div>
+              <button id="btnApplySummary" class="px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition">
+                ✅ 套用至摘要
+              </button>
+            </div>
+            <div class="grid grid-cols-2 divide-x divide-slate-200">
+              <div class="p-3 bg-rose-50/40">
+                <div class="flex justify-between text-[11px] font-bold text-rose-700 mb-1">
+                  <span>目前摘要（Before）</span>
+                  <span id="diffSumOrigLen"></span>
+                </div>
+                <div id="diffSumOrig" class="leading-relaxed text-slate-700 whitespace-pre-wrap"></div>
+              </div>
+              <div class="p-3 bg-emerald-50/40">
+                <div class="flex justify-between text-[11px] font-bold text-emerald-700 mb-1">
+                  <span>建議版（After・可先微調後再套用）</span>
+                  <span id="diffSumNewLen"></span>
+                </div>
+                <textarea id="diffSumNew" rows="4" class="w-full leading-relaxed bg-white border border-emerald-300 rounded p-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Experience Group Reorder Proposal -->
+          <div id="diffOrderCard" class="hidden rounded-xl border border-slate-200 overflow-hidden">
+            <div class="bg-slate-100 px-4 py-2 flex items-center justify-between">
+              <div>
+                <span class="font-bold text-slate-800 text-sm">2. 🔀 工作經歷模組順序建議</span>
+                <span id="diffOrderReason" class="ml-2 text-slate-600"></span>
+              </div>
+              <button id="btnApplyOrder" class="px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition">
+                ✅ 一鍵套用排序
+              </button>
+            </div>
+            <div class="grid grid-cols-2 divide-x divide-slate-200 p-3 gap-3 bg-white">
+              <div>
+                <div class="text-[11px] font-bold text-slate-500 mb-1.5">目前順序</div>
+                <ol id="diffOrderCurrent" class="space-y-1 list-decimal list-inside text-slate-600"></ol>
+              </div>
+              <div class="pl-3">
+                <div class="text-[11px] font-bold text-emerald-700 mb-1.5">建議順序</div>
+                <ol id="diffOrderRecommended" class="space-y-1 list-decimal list-inside font-semibold text-slate-800"></ol>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Bullet-Level Micro-Tailoring Diffs -->
+          <div id="diffBulletsSection" class="space-y-3">
+            <div class="font-bold text-slate-800 text-sm">3. ✏️ 關鍵經歷條目微調比對</div>
+            <div id="diffBulletsList" class="space-y-3"></div>
+          </div>
+
+          <!-- 4. Section-Mapped Missing Keywords & 104 Cover Letter -->
+          <div class="grid grid-cols-2 gap-4 pt-2 border-t border-slate-200">
+            <div class="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 space-y-2">
+              <div class="font-bold text-amber-900">⚠️ 缺口關鍵字與建議補充區塊</div>
+              <div id="diffMissingKw" class="space-y-2"></div>
+            </div>
+            <div class="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3.5 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-indigo-900">✉️ 104 自我推薦信草稿</span>
+                <button id="btnCopyDiffCover" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">
+                  📋 複製自薦信
+                </button>
+              </div>
+              <textarea id="diffCoverLetter" rows="6" class="w-full text-xs leading-relaxed bg-white border border-indigo-200 rounded-lg p-2.5 text-slate-800"></textarea>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+        <span class="text-xs text-slate-500">套用修改後關閉視窗，點擊右側「渲染」或「✨ 收斂 1 頁」即可查看最新 PDF。</span>
+        <button id="btnCloseAiDiffFooter" class="text-xs px-4 py-1.5 rounded-md bg-slate-800 hover:bg-slate-900 text-white font-medium">完成並返回編輯器</button>
+      </div>
     </div>
   </div>
 
@@ -861,15 +1091,315 @@
       }
     });
 
-    // History Modal
-    $("btnHistory").addEventListener("click", async () => {
-      const res = await fetch("/api/applications");
-      const data = await res.json();
-      const list = $("historyList");
-      const apps = data.applications || [];
-      if (apps.length === 0) {
-        list.innerHTML = `<div class="py-8 text-center text-slate-400">尚無投遞快照紀錄</div>`;
+    // Keyboard shortcut: Ctrl+Enter to render
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        renderPreview();
+      }
+    });
+
+    let activeTargetJobId = null;
+    let latestJobAnalysis = null;
+    let latestAiResult = null;
+    let sjCurrentTab = "active"; // "active" | "archived" | "history"
+    let sjEditingJobId = null;
+    let cachedKeywordsConfig = null;
+    let cachedDefaultPrompt = "";
+
+    const TAG_COLOR_CLASS = {
+      gold: "bg-amber-100 text-amber-900 border border-amber-300 font-bold",
+      purple: "bg-purple-100 text-purple-800 font-semibold",
+      green: "bg-emerald-100 text-emerald-800 font-semibold",
+      blue: "bg-sky-100 text-sky-800",
+      red: "bg-rose-100 text-rose-800 font-semibold",
+    };
+
+    function renderAiDiffModal(analysis, jobTitleCompany = "") {
+      latestJobAnalysis = analysis || {};
+      const ai = analysis?.ai_result || null;
+      latestAiResult = ai;
+
+      $("aiDiffSubtitle").textContent = jobTitleCompany;
+      $("diffScoreReason").textContent = analysis?.reason || "";
+
+      // 0. Unified matched keywords & condition tags
+      const tagBox = $("diffMatchedTags");
+      const scoredTags = analysis?.scored_tags || [];
+      if (scoredTags.length > 0) {
+        tagBox.innerHTML = scoredTags
+          .map((t) => `<span class="px-2 py-0.5 rounded text-[11px] ${TAG_COLOR_CLASS[t.color] || TAG_COLOR_CLASS.blue}">${escapeHtml(t.label)}</span>`)
+          .join("");
       } else {
+        const fallbackTags = (analysis?.matched_keywords || [])
+          .map((k) => `<span class="px-2 py-0.5 rounded text-[11px] bg-emerald-100 text-emerald-800">${escapeHtml(k)}</span>`);
+        tagBox.innerHTML = fallbackTags.join("") || `<span class="text-slate-400">無命中標籤</span>`;
+      }
+
+      // Check whether we have a valid v2 structured AI result
+      const hasV2 = Boolean(ai && (ai.schema_version >= 2 || ai.summary_suggestion || (ai.bullet_suggestions && ai.bullet_suggestions.length > 0)));
+      if (!ai) {
+        $("diffAiEmptyText").textContent = "尚未執行 AI 分析";
+        $("diffAiEmptyNotice").classList.remove("hidden");
+        $("diffAiContentWrap").classList.add("hidden");
+        return;
+      }
+      if (!hasV2) {
+        $("diffAiEmptyText").textContent = "偵測到此職缺為舊版分析資料，請點擊「✨ AI 分析建議」重新產生新版比對建議";
+        $("diffAiEmptyNotice").classList.remove("hidden");
+        $("diffAiContentWrap").classList.add("hidden");
+        return;
+      }
+
+      $("diffAiEmptyNotice").classList.add("hidden");
+      $("diffAiContentWrap").classList.remove("hidden");
+
+      // 1. Summary Diff
+      const sum = ai.summary_suggestion;
+      if (sum && sum.suggested_text) {
+        $("diffSummaryReason").textContent = sum.reason ? `— ${sum.reason}` : "";
+        $("diffSumOrig").textContent = sum.original_text || "";
+        $("diffSumNew").value = sum.suggested_text || "";
+        $("diffSumOrigLen").textContent = `${(sum.original_text || "").length} 字`;
+        $("diffSumNewLen").textContent = `${(sum.suggested_text || "").length} 字`;
+        $("diffSummaryCard").classList.remove("hidden");
+      } else {
+        $("diffSummaryCard").classList.add("hidden");
+      }
+
+      // 2. Group Order Proposal
+      const ord = ai.group_order_suggestion;
+      if (ord && ord.recommended_titles && ord.recommended_titles.length > 0) {
+        $("diffOrderReason").textContent = ord.reason ? `— ${ord.reason}` : "";
+        $("diffOrderCurrent").innerHTML = (ord.current_titles || []).map((t) => `<li>${escapeHtml(t)}</li>`).join("");
+        $("diffOrderRecommended").innerHTML = (ord.recommended_titles || []).map((t) => `<li>${escapeHtml(t)}</li>`).join("");
+        $("btnApplyOrder").classList.toggle("hidden", !ord.changed);
+        $("diffOrderCard").classList.remove("hidden");
+      } else {
+        $("diffOrderCard").classList.add("hidden");
+      }
+
+      // 3. Bullet Diffs
+      const bList = $("diffBulletsList");
+      bList.innerHTML = "";
+      const bullets = ai.bullet_suggestions || [];
+      if (bullets.length === 0) {
+        bList.innerHTML = `<div class="p-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-500">AI 評估現有工作經歷條目已足夠貼合，無需逐條改寫。</div>`;
+      } else {
+        bullets.forEach((b) => {
+          const card = document.createElement("div");
+          card.className = "rounded-xl border border-slate-200 overflow-hidden";
+          card.innerHTML = `
+            <div class="bg-slate-100 px-3.5 py-2 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <span class="font-bold text-slate-800">${escapeHtml(b.group_title)} · ${escapeHtml(b.label)}</span>
+                <span class="ml-2 text-slate-600">— ${escapeHtml(b.reason)}</span>
+              </div>
+              <button class="apply-bullet-btn shrink-0 px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition">
+                ✅ 套用此條
+              </button>
+            </div>
+            <div class="grid grid-cols-2 divide-x divide-slate-200">
+              <div class="p-3 bg-rose-50/40">
+                <div class="flex justify-between text-[11px] font-bold text-rose-700 mb-1">
+                  <span>原文（Before）</span>
+                  <span>${(b.original_text || "").length} 字</span>
+                </div>
+                <div class="leading-relaxed text-slate-700 whitespace-pre-wrap">${escapeHtml(b.original_text)}</div>
+              </div>
+              <div class="p-3 bg-emerald-50/40">
+                <div class="flex justify-between text-[11px] font-bold text-emerald-700 mb-1">
+                  <span>建議微調版（After・可先編輯）</span>
+                  <span class="new-len">${(b.suggested_text || "").length} 字</span>
+                </div>
+                <textarea rows="3" class="new-bullet-ta w-full leading-relaxed bg-white border border-emerald-300 rounded p-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">${escapeHtml(b.suggested_text)}</textarea>
+              </div>
+            </div>
+          `;
+          const ta = card.querySelector(".new-bullet-ta");
+          ta.addEventListener("input", () => {
+            card.querySelector(".new-len").textContent = `${ta.value.length} 字`;
+          });
+          card.querySelector(".apply-bullet-btn").addEventListener("click", () => {
+            const newText = ta.value.trim();
+            if (!newText || !currentState) return;
+            let applied = false;
+            for (const grp of currentState.experience_groups) {
+              for (const h of grp.highlights || []) {
+                if (h.id === b.id) {
+                  h.text = newText;
+                  h.enabled = true;
+                  applied = true;
+                }
+              }
+            }
+            if (applied) {
+              renderEditor();
+              card.querySelector(".apply-bullet-btn").textContent = "已套用 ✓";
+              card.querySelector(".apply-bullet-btn").className = "apply-bullet-btn shrink-0 px-3 py-1 rounded-md bg-slate-400 text-white font-semibold";
+              showToast(`已套用「${b.label}」的微調內容！`);
+            }
+          });
+          bList.appendChild(card);
+        });
+      }
+
+      // 4. Section-Mapped Missing Keywords & 104 Cover Letter
+      const gaps = ai.missing_keywords || [];
+      if (gaps.length === 0) {
+        $("diffMissingKw").innerHTML = `<div class="text-slate-400">無明顯關鍵字缺口</div>`;
+      } else {
+        $("diffMissingKw").innerHTML = gaps
+          .map((g) => {
+            const kw = typeof g === "string" ? g : g.keyword;
+            const sec = typeof g === "string" ? "專業技能" : (g.suggested_section || "專業技能");
+            const how = typeof g === "string" ? "" : (g.how_to_mention || "");
+            return `
+              <div class="bg-white border border-amber-200/80 rounded-lg p-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-bold text-amber-900">${escapeHtml(kw)}</span>
+                  <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">建議放：${escapeHtml(sec)}</span>
+                </div>
+                ${how ? `<div class="text-[11px] text-slate-600 mt-1">${escapeHtml(how)}</div>` : ""}
+              </div>`;
+          })
+          .join("");
+      }
+
+      $("diffCoverLetter").value = ai.cover_letter_104 || "";
+    }
+
+    function renderTargetJobDetails(job, analysis) {
+      const titleComp = `${job.company || ""} · ${job.title || ""}`;
+      $("tjTitleCompany").textContent = titleComp;
+      if (analysis.match_score !== undefined) {
+        $("tjScoreBadge").textContent = `履歷相符 ${analysis.match_score} 分`;
+        $("tjScoreBadge").classList.remove("hidden");
+      } else {
+        $("tjScoreBadge").classList.add("hidden");
+      }
+
+      if (job.company) $("expCompany").value = job.company;
+      if (job.title) $("expRole").value = job.title;
+      if (job.url) $("expUrl").value = job.url;
+
+      renderAiDiffModal(analysis, titleComp);
+      $("targetJobBar").classList.remove("hidden");
+    }
+
+    async function loadTargetJob(jobId) {
+      try {
+        const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        activeTargetJobId = data.job.id;
+        renderTargetJobDetails(data.job, data.analysis || {});
+      } catch (e) {
+        console.warn("Failed to load target job:", e);
+      }
+    }
+
+    // Restore saved AI model choice
+    const savedModel = localStorage.getItem("jh_ai_model");
+    if (savedModel && Array.from($("aiModelSelect").options).some((o) => o.value === savedModel)) {
+      $("aiModelSelect").value = savedModel;
+    }
+    $("aiModelSelect").addEventListener("change", (e) => {
+      localStorage.setItem("jh_ai_model", e.target.value);
+    });
+
+    $("btnRunAiSingleShot").addEventListener("click", async () => {
+      if (!activeTargetJobId || !currentState) return;
+      if (latestAiResult) {
+        if (!confirm("此職缺已有先前的 AI 分析紀錄，是否要重新分析並覆蓋舊資料？")) {
+          return;
+        }
+      }
+      const btn = $("btnRunAiSingleShot");
+      const selectedModel = $("aiModelSelect").value;
+      btn.disabled = true;
+      btn.textContent = "AI 分析中…";
+      try {
+        const res = await fetch(`/api/jobs/${activeTargetJobId}/ai-analyze`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ state: currentState, model: selectedModel }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "AI 分析失敗");
+        renderAiDiffModal(data.analysis, $("tjTitleCompany").textContent);
+        $("aiDiffModal").classList.remove("hidden");
+        showToast("✨ AI 分析完成！");
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✨ AI 分析建議";
+      }
+    });
+
+    // Diff Modal controls
+    $("btnOpenAiDiff").addEventListener("click", () => $("aiDiffModal").classList.remove("hidden"));
+    $("closeAiDiffModal").addEventListener("click", () => $("aiDiffModal").classList.add("hidden"));
+    $("btnCloseAiDiffFooter").addEventListener("click", () => $("aiDiffModal").classList.add("hidden"));
+    $("diffSumNew").addEventListener("input", (e) => {
+      $("diffSumNewLen").textContent = `${e.target.value.length} 字`;
+    });
+    $("btnApplySummary").addEventListener("click", () => {
+      const txt = $("diffSumNew").value.trim();
+      if (!txt || !currentState) return;
+      currentState.summary_text = txt;
+      renderEditor();
+      showToast("✅ 已套用建議摘要！");
+    });
+    $("btnApplyOrder").addEventListener("click", () => {
+      const recIds = latestAiResult?.group_order_suggestion?.recommended_ids;
+      if (!recIds || !currentState) return;
+      const map = Object.fromEntries(currentState.experience_groups.map((g) => [g.id, g]));
+      const reordered = recIds.map((id) => map[id]).filter(Boolean);
+      currentState.experience_groups.forEach((g) => {
+        if (!recIds.includes(g.id)) reordered.push(g);
+      });
+      currentState.experience_groups = reordered;
+      renderEditor();
+      showToast("✅ 已套用工作經歷模組順序！");
+    });
+    $("btnCopyDiffCover").addEventListener("click", async () => {
+      const txt = $("diffCoverLetter").value.trim();
+      if (!txt) return;
+      await navigator.clipboard.writeText(txt);
+      showToast("已複製 104 自我推薦信！");
+    });
+    $("btnCloseTargetJob").addEventListener("click", () => {
+      $("targetJobBar").classList.add("hidden");
+      activeTargetJobId = null;
+    });
+
+    // -----------------------------------------------------------------------
+    // Saved Jobs & Application History Modal (3 Tabs)
+    // -----------------------------------------------------------------------
+    function setSjTabStyle(tab) {
+      sjCurrentTab = tab;
+      const activeCls = "px-2.5 py-1 rounded bg-white text-slate-900 shadow-sm";
+      const idleCls = "px-2.5 py-1 rounded text-slate-500 hover:text-slate-800";
+      $("sjTabActive").className = tab === "active" ? activeCls : idleCls;
+      $("sjTabArchived").className = tab === "archived" ? activeCls : idleCls;
+      $("sjTabHistory").className = tab === "history" ? activeCls : idleCls;
+      $("sjJobsToolbar").classList.toggle("hidden", tab === "history");
+      $("sjEditForm").classList.add("hidden");
+    }
+
+    async function refreshSavedJobsList() {
+      const list = $("savedJobsList");
+
+      if (sjCurrentTab === "history") {
+        const res = await fetch("/api/applications");
+        const data = await res.json();
+        const apps = data.applications || [];
+        if (apps.length === 0) {
+          list.innerHTML = `<div class="py-10 text-center text-slate-400">尚無投遞快照紀錄</div>`;
+          return;
+        }
         list.innerHTML = apps
           .map(
             (a) => `
@@ -879,90 +1409,204 @@
                 <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${a.lang === 'en' ? 'bg-indigo-100 text-indigo-700' : 'bg-sky-100 text-sky-700'}">${(a.lang || 'zh').toUpperCase()}</span>
                 <span>${escapeHtml(a.company)} · ${escapeHtml(a.role_title)}</span>
               </div>
-              <div class="text-slate-500 mt-0.5">預設：${escapeHtml(a.preset_used)} ${a.preset_id ? `<span class="text-slate-400 font-mono">(${escapeHtml(a.preset_id)})</span>` : ''} · 時間：${escapeHtml((a.created_at || "").slice(0, 16).replace("T", " "))}</div>
+              <div class="text-slate-500 mt-0.5">角色：${escapeHtml(a.preset_used)} · 時間：${escapeHtml((a.created_at || "").slice(0, 16).replace("T", " "))}</div>
               ${a.notes ? `<div class="text-slate-600 mt-0.5">備註：${escapeHtml(a.notes)}</div>` : ""}
-              <div class="text-[11px] text-slate-400 mt-0.5 font-mono truncate max-w-lg">${escapeHtml(a.pdf_path)}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5 font-mono truncate max-w-2xl">${escapeHtml(a.pdf_path)}</div>
             </div>
             <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium shrink-0">${escapeHtml(a.status)}</span>
           </div>`
           )
           .join("");
+        return;
       }
-      $("historyModal").classList.remove("hidden");
-    });
-    $("closeHistoryModal").addEventListener("click", () => $("historyModal").classList.add("hidden"));
 
-    // Keyboard shortcut: Ctrl+Enter to render
-    document.addEventListener("keydown", (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-        e.preventDefault();
-        renderPreview();
+      const q = $("sjSearchInput").value.trim();
+      const res = await fetch(`/api/jobs?status=${sjCurrentTab}&q=${encodeURIComponent(q)}`);
+      const data = await res.json();
+      const jobs = data.jobs || [];
+
+      if (jobs.length === 0) {
+        list.innerHTML = `<div class="py-10 text-center text-slate-400">目前此分頁無已存職缺</div>`;
+        return;
       }
-    });
 
-    let latestCoverLetter = "";
+      list.innerHTML = "";
+      jobs.forEach((j) => {
+        const row = document.createElement("div");
+        row.className = "py-2.5 flex items-start justify-between gap-3";
+        const score = Math.round(j.final_score || j.analysis?.match_score || 0);
+        const scoreCls = score >= 75 ? "bg-emerald-100 text-emerald-800" : score >= 50 ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-700";
 
-    async function loadTargetJob(jobId) {
-      try {
-        const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
-        if (!res.ok) return;
-        const data = await res.json();
-        const job = data.job;
-        const analysis = data.analysis || {};
+        row.innerHTML = `
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-1.5 py-0.5 rounded font-bold text-[11px] ${scoreCls}">${score} 分</span>
+              <span class="font-bold text-slate-800 truncate">${escapeHtml(j.company || "未命名")} · ${escapeHtml(j.title || "")}</span>
+              ${j.has_resume ? `<span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-semibold">已做履歷</span>` : ""}
+            </div>
+            <div class="text-slate-500 mt-0.5">
+              ${escapeHtml(j.location || "")} ${j.salary_raw ? `· ${escapeHtml(j.salary_raw)}` : ""} · 更新：${escapeHtml((j.updated_at || j.scraped_at || "").slice(0, 16).replace("T", " "))}
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button class="sj-load px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-medium">🎯 載入</button>
+            <button class="sj-edit px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">✏️</button>
+            <button class="sj-archive px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">${sjCurrentTab === "active" ? "封存" : "還原"}</button>
+            <button class="sj-del px-2 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700">刪除</button>
+          </div>
+        `;
 
-        $("tjTitleCompany").textContent = `${job.company || ""} · ${job.title || ""}`;
-        if (analysis.match_score !== undefined) {
-          $("tjScoreBadge").textContent = `適配度 ${analysis.match_score}%`;
-          $("tjScoreBadge").classList.remove("hidden");
-        } else {
-          $("tjScoreBadge").classList.add("hidden");
-        }
-        $("tjReason").textContent = analysis.reason || "";
+        row.querySelector(".sj-load").addEventListener("click", async () => {
+          $("savedJobsModal").classList.add("hidden");
+          await loadTargetJob(j.id);
+          showToast(`已載入職缺「${j.company} · ${j.title}」`);
+        });
 
-        // Pre-fill Export Snapshot modal fields
-        if (job.company) $("expCompany").value = job.company;
-        if (job.title) $("expRole").value = job.title;
-        if (job.url) $("expUrl").value = job.url;
+        row.querySelector(".sj-edit").addEventListener("click", () => {
+          sjEditingJobId = j.id;
+          $("sjEditId").textContent = j.id;
+          $("sjEditCompany").value = j.company || "";
+          $("sjEditTitle").value = j.title || "";
+          $("sjEditLocation").value = j.location || "";
+          $("sjEditSalary").value = j.salary_raw || "";
+          $("sjEditDesc").value = j.description || "";
+          $("sjEditForm").classList.remove("hidden");
+        });
 
-        // Cover letter
-        if (analysis.cover_letter_104) {
-          latestCoverLetter = analysis.cover_letter_104;
-          $("btnCopyCoverLetter").classList.remove("hidden");
-        }
+        row.querySelector(".sj-archive").addEventListener("click", async () => {
+          const nextStatus = sjCurrentTab === "active" ? "archived" : "active";
+          await fetch(`/api/jobs/${j.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ lifecycle_status: nextStatus }),
+          });
+          showToast(nextStatus === "archived" ? "已封存職缺" : "已還原至進行中");
+          refreshSavedJobsList();
+        });
 
-        // Keywords & bullet hints
-        const mk = $("tjMatchedKw");
-        mk.innerHTML = (analysis.matched_keywords || [])
-          .map((k) => `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">${escapeHtml(k)}</span>`)
-          .join("") || `<span class="text-slate-400">無</span>`;
+        row.querySelector(".sj-del").addEventListener("click", async () => {
+          if (!confirm(`確定要刪除「${j.company} · ${j.title}」？`)) return;
+          await fetch(`/api/jobs/${j.id}`, { method: "DELETE" });
+          showToast("已刪除職缺");
+          refreshSavedJobsList();
+        });
 
-        const msk = $("tjMissingKw");
-        msk.innerHTML = (analysis.missing_keywords || [])
-          .map((k) => `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">${escapeHtml(k)}</span>`)
-          .join("") || `<span class="text-slate-400">無</span>`;
-
-        const bh = $("tjBulletHints");
-        bh.innerHTML = (analysis.highlights_to_prioritize || [])
-          .map((h) => `<div>• <code class="text-indigo-700">${escapeHtml(h.id)}</code>：${escapeHtml(h.note || "")}</div>`)
-          .join("") || `<span class="text-slate-400">維持目前排序即可</span>`;
-
-        $("targetJobBar").classList.remove("hidden");
-      } catch (e) {
-        console.warn("Failed to load target job:", e);
-      }
+        list.appendChild(row);
+      });
     }
 
-    $("btnCopyCoverLetter").addEventListener("click", async () => {
-      if (!latestCoverLetter) return;
-      await navigator.clipboard.writeText(latestCoverLetter);
-      showToast("已複製 104 自我推薦信！");
+    $("btnSavedJobs").addEventListener("click", () => {
+      $("savedJobsModal").classList.remove("hidden");
+      setSjTabStyle(sjCurrentTab);
+      refreshSavedJobsList();
     });
-    $("btnToggleJdDetails").addEventListener("click", () => {
-      const p = $("tjDetailsPanel");
-      const hidden = p.classList.toggle("hidden");
-      $("btnToggleJdDetails").textContent = hidden ? "展開關鍵字與建議" : "收合詳情";
+    $("closeSavedJobsModal").addEventListener("click", () => $("savedJobsModal").classList.add("hidden"));
+    $("sjTabActive").addEventListener("click", () => { setSjTabStyle("active"); refreshSavedJobsList(); });
+    $("sjTabArchived").addEventListener("click", () => { setSjTabStyle("archived"); refreshSavedJobsList(); });
+    $("sjTabHistory").addEventListener("click", () => { setSjTabStyle("history"); refreshSavedJobsList(); });
+    $("sjSearchInput").addEventListener("input", () => refreshSavedJobsList());
+    $("sjCancelEdit").addEventListener("click", () => $("sjEditForm").classList.add("hidden"));
+    $("sjSaveEdit").addEventListener("click", async () => {
+      if (!sjEditingJobId) return;
+      await fetch(`/api/jobs/${sjEditingJobId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          company: $("sjEditCompany").value.trim(),
+          title: $("sjEditTitle").value.trim(),
+          location: $("sjEditLocation").value.trim(),
+          salary_raw: $("sjEditSalary").value.trim(),
+          description: $("sjEditDesc").value.trim(),
+        }),
+      });
+      $("sjEditForm").classList.add("hidden");
+      showToast("職缺已更新");
+      refreshSavedJobsList();
     });
-    $("btnCloseTargetJob").addEventListener("click", () => $("targetJobBar").classList.add("hidden"));
+    $("btnRunCleanup").addEventListener("click", async () => {
+      const res = await fetch("/api/jobs/cleanup?days=7", { method: "POST" });
+      const data = await res.json();
+      const c = data.cleanup || {};
+      showToast(`🧹 清洗完成：刪除 ${c.deleted || 0} 筆未做履歷職缺，封存 ${c.archived || 0} 筆已做履歷職缺`);
+      refreshSavedJobsList();
+    });
+
+    // -----------------------------------------------------------------------
+    // Unified Settings Modal (AI Model + Prompt + Keywords)
+    // -----------------------------------------------------------------------
+    const splitKeywords = (txt) => txt.split(/[,，\n]+/).map((s) => s.trim()).filter(Boolean);
+
+    $("btnKeywordsModal").addEventListener("click", async () => {
+      const [kwRes, prRes] = await Promise.all([fetch("/api/keywords"), fetch("/api/prompt")]);
+      const cfg = await kwRes.json();
+      const pr = await prRes.json();
+      cachedKeywordsConfig = cfg;
+      cachedDefaultPrompt = pr.default_prompt || "";
+      $("aiPromptTextarea").value = pr.prompt_text || "";
+
+      const w = cfg.weights || {};
+      $("kwBase").value = w.base_score ?? 35;
+      $("kwCoreW").value = w.core_weight ?? 6;
+      $("kwBonusW").value = w.bonus_weight ?? 2;
+      $("kwCompW").value = w.company_target_bonus ?? 15;
+      $("kwSal1mW").value = w.salary_1m_bonus ?? 15;
+      $("kwSalNegW").value = w.salary_negotiable_bonus ?? 3;
+      $("kwRedW").value = w.red_flag_weight ?? -15;
+      $("kwBlackW").value = w.company_blacklist_penalty ?? -40;
+      $("kwTargetCompList").value = (cfg.target_companies || []).join(", ");
+      $("kwCoreList").value = (cfg.core_keywords || []).join(", ");
+      $("kwBonusList").value = (cfg.bonus_keywords || []).join(", ");
+      $("kwRedList").value = (cfg.red_flag_keywords || []).join(", ");
+      $("keywordsModal").classList.remove("hidden");
+    });
+    $("btnResetPrompt").addEventListener("click", () => {
+      if (cachedDefaultPrompt) {
+        $("aiPromptTextarea").value = cachedDefaultPrompt;
+        showToast("已帶入預設 Prompt，按「儲存設定」生效");
+      }
+    });
+    $("closeKeywordsModal").addEventListener("click", () => $("keywordsModal").classList.add("hidden"));
+    $("cancelKeywordsModal").addEventListener("click", () => $("keywordsModal").classList.add("hidden"));
+    $("saveKeywordsBtn").addEventListener("click", async () => {
+      const compBonus = parseInt($("kwCompW").value, 10) || 15;
+      const weights = {
+        ...(cachedKeywordsConfig?.weights || {}),
+        base_score: parseInt($("kwBase").value, 10) || 35,
+        core_weight: parseInt($("kwCoreW").value, 10) || 6,
+        bonus_weight: parseInt($("kwBonusW").value, 10) || 2,
+        company_public_bonus: compBonus,
+        company_foreign_bonus: compBonus,
+        company_target_bonus: compBonus,
+        salary_1m_bonus: parseInt($("kwSal1mW").value, 10) || 15,
+        salary_negotiable_bonus: parseInt($("kwSalNegW").value, 10) || 3,
+        red_flag_weight: parseInt($("kwRedW").value, 10) || -15,
+        company_blacklist_penalty: parseInt($("kwBlackW").value, 10) || -40,
+      };
+      const [kwSave, prSave] = await Promise.all([
+        fetch("/api/keywords", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            weights,
+            target_companies: splitKeywords($("kwTargetCompList").value),
+            core_keywords: splitKeywords($("kwCoreList").value),
+            bonus_keywords: splitKeywords($("kwBonusList").value),
+            red_flag_keywords: splitKeywords($("kwRedList").value),
+          }),
+        }),
+        fetch("/api/prompt", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt_text: $("aiPromptTextarea").value }),
+        }),
+      ]);
+      if (kwSave.ok && prSave.ok) {
+        $("keywordsModal").classList.add("hidden");
+        showToast("✅ 設定已儲存！");
+      } else {
+        showToast("儲存失敗", true);
+      }
+    });
 
     // Init (support ?job_id=...&preset=... from Edge Extension)
     switchRightTab("pdf");

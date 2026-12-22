@@ -1,11 +1,10 @@
 """
-Grounded JD Analyzer for Edge Extension + Resume Studio.
+Single-Shot Tailored AI Analyzer for Resume Studio (Editable Prompt + Structured Diff).
 
-Strictly constrains Gemini to act as a Selector & Ranker against master_bank.yaml:
-- Recommends the best-matching role preset ID
-- Identifies matched & missing JD keywords
-- Suggests which existing real bullets to prioritize (no fabrication)
-- Drafts a concise, grounded 104 self-recommendation letter (自我推薦信)
+- Prompt guidance is user-editable in Resume Studio -> 「⚙️ 設定」 (stored in ai_prompt_template.md).
+- Always returns human-readable Before/After diffs for Summary, Experience Group Order,
+  and Key Bullets, plus section-mapped missing keywords (keyword + suggested_section + how_to_mention)
+  and a grounded 104 cover letter.
 """
 
 from __future__ import annotations
@@ -14,134 +13,246 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from dotenv import load_dotenv
 
 CURRENT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = CURRENT_DIR.parent.parent.parent
-load_dotenv(PROJECT_ROOT / ".env")
+load_dotenv(PROJECT_ROOT / ".env", override=True)
 
-from backend.logic.resume.bank_manager import load_master_bank, strip_markdown
+from backend.logic.resume.bank_manager import strip_markdown
+
+AI_PROMPT_TEMPLATE_PATH = CURRENT_DIR / "ai_prompt_template.md"
+
+DEFAULT_USER_PROMPT_GUIDANCE = """【最高原則 — 嚴格防幻覺與防爆頁】
+1. 絕對禁止造假、誇大或捏造原履歷中不存在的經歷、數據、年資或技能。
+2. 摘要（summary_suggestion）與單條經歷（bullet_suggestions）的建議改寫，字數必須與原文相近（誤差 ±10% 以內），並保留原本的 Markdown `**粗體**` 風格，以免 PDF 超出 1 頁。
+3. 必須提供「摘要修改建議」（summary_suggestion）以及「2～3 條最值得微調的工作經歷」（bullet_suggestions），只調整開頭切角與對齊 JD 術語，維持真實數據。
+4. 缺口關鍵字（missing_keywords）不可只列名詞，每一項都必須明確指出「建議放在履歷哪個區塊（例如：專業技能、摘要介紹、或哪一段工作經歷）」以及「如何在不造假的前提下自然帶入」。
+5. 104 自我推薦信（cover_letter_104）：語氣專業沉穩、不浮誇、無 Markdown 符號，限制 220～320 字繁體中文。結構：簡短自我定位對齊職稱 → 挑選 2 項最貼合 JD 痛點的真實實績（附數據） → 表達面談意願。"""
 
 
-def _build_bank_digest(bank: Dict[str, Any]) -> Dict[str, Any]:
-    """Create a compact, factual digest of presets and bullets for the LLM."""
-    presets_digest = []
-    summaries = bank.get("summaries", {})
-    for pid, pdata in bank.get("presets", {}).items():
-        sum_id = pdata.get("summary_id", "")
-        presets_digest.append(
-            {
-                "preset_id": pid,
-                "name": pdata.get("name", pid),
-                "summary": strip_markdown(summaries.get(sum_id, {}).get("text", "")),
-                "tech_skills": pdata.get("tech_skills", ""),
-            }
-        )
+def load_prompt_guidance() -> str:
+    if AI_PROMPT_TEMPLATE_PATH.exists():
+        txt = AI_PROMPT_TEMPLATE_PATH.read_text(encoding="utf-8").strip()
+        if txt:
+            return txt
+    return DEFAULT_USER_PROMPT_GUIDANCE
 
-    bullets_digest = []
-    for grp in bank.get("experience_groups", []):
+
+def save_prompt_guidance(prompt_text: str) -> str:
+    clean = (prompt_text or "").strip() or DEFAULT_USER_PROMPT_GUIDANCE
+    AI_PROMPT_TEMPLATE_PATH.write_text(clean, encoding="utf-8")
+    return clean
+
+
+def _digest_selected_state(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Extract currently selected resume groups & bullets with human-readable titles."""
+    groups: List[Dict[str, Any]] = []
+    for grp in state.get("experience_groups", []):
+        if not grp.get("enabled", True):
+            continue
+        active_hls = []
         for h in grp.get("highlights", []):
-            bullets_digest.append(
+            if h.get("enabled", True) and h.get("text", "").strip():
+                active_hls.append({"id": h["id"], "text": h["text"].strip()})
+        if active_hls:
+            groups.append(
                 {
-                    "id": h["id"],
-                    "group": grp.get("title", ""),
-                    "tags": h.get("tags", []),
-                    "text": strip_markdown(h.get("text", "")),
+                    "id": grp["id"],
+                    "title": grp.get("title", "").strip(),
+                    "highlights": active_hls,
                 }
             )
 
     return {
-        "presets": presets_digest,
-        "bullets": bullets_digest,
-        "certifications": bank.get("skills", {}).get("certifications", ""),
-        "languages": bank.get("skills", {}).get("languages", ""),
+        "preset_name": state.get("preset_name", state.get("preset_key", "")),
+        "lang": state.get("lang", "zh"),
+        "summary": state.get("summary_text", "").strip(),
+        "experience_groups": groups,
+        "tech_skills": state.get("skills", {}).get("tech_skills", ""),
+        "certifications": state.get("skills", {}).get("certifications", ""),
+        "languages": state.get("skills", {}).get("languages", ""),
     }
 
 
-def _heuristic_fallback_analysis(job: Dict[str, Any], bank: Dict[str, Any]) -> Dict[str, Any]:
-    """Fast local keyword matching when GEMINI_API_KEY is unavailable."""
-    jd_text = f"{job.get('title', '')} {job.get('description', '')} {job.get('requirements', '')}".lower()
-    presets = bank.get("presets", {})
-    best_pid = bank.get("default_preset", next(iter(presets.keys())))
-    best_score = -1
+def _enrich_diff_result(parsed: Dict[str, Any], selected_state: Dict[str, Any]) -> Dict[str, Any]:
+    """Attach original texts and human-readable titles so the UI never displays raw IDs."""
+    group_title_map: Dict[str, str] = {}
+    current_group_ids: List[str] = []
+    bullet_map: Dict[str, Dict[str, str]] = {}
 
-    common_terms = [
-        "python", "ai", "llm", "rag", "erp", "airtable", "excel", "powerquery",
-        "sqlite", "docker", "gcp", "ci/cd", "pm", "project manager", "b2b",
-        "poc", "sop", "風險", "合約", "談判", "跨部門", "數位轉型", "自動化", "專案管理",
-    ]
-    matched = [t for t in common_terms if t in jd_text]
+    for grp in selected_state.get("experience_groups", []):
+        if not grp.get("enabled", True):
+            continue
+        gid = grp["id"]
+        gtitle = re.sub(r"^\d+\.\s*", "", (grp.get("title") or "").strip())
+        group_title_map[gid] = gtitle
+        current_group_ids.append(gid)
+        for h in grp.get("highlights", []):
+            if h.get("enabled", True) and h.get("text", "").strip():
+                plain = re.sub(r"\s*\(https?://[^)]+\)", "", strip_markdown(h["text"]))
+                short_label = plain.split("：")[0].split(":")[0][:28].strip()
+                bullet_map[h["id"]] = {
+                    "group_id": gid,
+                    "group_title": gtitle,
+                    "label": short_label,
+                    "original_text": h["text"].strip(),
+                }
 
-    for pid, pdata in presets.items():
-        skills = [s.strip().lower() for s in pdata.get("tech_skills", "").split(",") if s.strip()]
-        score = sum(1 for s in skills if s in jd_text)
-        if score > best_score:
-            best_score = score
-            best_pid = pid
+    # 1. Summary suggestion
+    sum_sug = parsed.get("summary_suggestion") or {}
+    if isinstance(sum_sug, dict) and (sum_sug.get("suggested_text") or "").strip():
+        sum_sug["original_text"] = selected_state.get("summary_text", "").strip()
+        sum_sug["suggested_text"] = sum_sug["suggested_text"].strip()
+    else:
+        sum_sug = None
+    parsed["summary_suggestion"] = sum_sug
 
-    return {
-        "recommended_preset_id": best_pid,
-        "recommended_preset_name": presets.get(best_pid, {}).get("name", best_pid),
-        "match_score": min(95, 55 + len(matched) * 4),
-        "reason": "（離線關鍵字比對模式）依職缺技能關鍵字與各角色預設之重合度推薦。",
-        "matched_keywords": matched[:10],
-        "missing_keywords": [],
-        "highlights_to_prioritize": [],
-        "cover_letter_104": (
-            f"您好，我是范皓章，對貴公司「{job.get('title', '')}」職位深感興趣。"
-            f"過去於跨國大宗原物料貿易商擔任業務專案經理，具備從需求定義、系統建置（ERP／自動化工具）、"
-            f"跨部門協調到風險與合約控管的完整交付實績，並具 AI 自動化系統實作背景與 iPAS AI 應用規劃師認證。"
-            f"期待有機會進一步面談交流，謝謝！"
-        ),
-        "mode": "heuristic",
+    # 2. Group order suggestion
+    ord_sug = parsed.get("group_order_suggestion") or {}
+    rec_ids = [gid for gid in (ord_sug.get("recommended_group_ids") or []) if gid in group_title_map]
+    for gid in current_group_ids:
+        if gid not in rec_ids:
+            rec_ids.append(gid)
+    order_changed = rec_ids != current_group_ids and len(rec_ids) > 1
+    parsed["group_order_suggestion"] = {
+        "changed": order_changed,
+        "reason": (ord_sug.get("reason") or "").strip(),
+        "current_ids": current_group_ids,
+        "current_titles": [group_title_map[g] for g in current_group_ids],
+        "recommended_ids": rec_ids,
+        "recommended_titles": [group_title_map[g] for g in rec_ids],
     }
 
+    # 3. Bullet-level Before/After suggestions
+    enriched_bullets: List[Dict[str, Any]] = []
+    for b in parsed.get("bullet_suggestions") or []:
+        if not isinstance(b, dict):
+            continue
+        bid = b.get("id")
+        if bid in bullet_map and (b.get("suggested_text") or "").strip():
+            meta = bullet_map[bid]
+            enriched_bullets.append(
+                {
+                    "id": bid,
+                    "group_id": meta["group_id"],
+                    "group_title": meta["group_title"],
+                    "label": meta["label"],
+                    "reason": (b.get("reason") or "").strip(),
+                    "original_text": meta["original_text"],
+                    "suggested_text": b["suggested_text"].strip(),
+                }
+            )
+    parsed["bullet_suggestions"] = enriched_bullets
 
-def analyze_job_against_bank(job: Dict[str, Any], use_ai: bool = True) -> Dict[str, Any]:
-    """Analyze a captured JD against master_bank.yaml using Gemini Structured JSON Output."""
-    bank = load_master_bank("zh")
-    api_key = os.getenv("GEMINI_API_KEY")
+    # 4. Normalize missing_keywords into structured objects with human-readable section names
+    normalized_gaps: List[Dict[str, str]] = []
+    for item in parsed.get("missing_keywords") or []:
+        if isinstance(item, dict) and (item.get("keyword") or "").strip():
+            sec = (item.get("suggested_section") or "專業技能").strip()
+            how = (item.get("how_to_mention") or "").strip()
+            # Replace any raw internal IDs (grp_xxx / exp_xxx) with clean Chinese titles
+            for gid, gtitle in group_title_map.items():
+                if gid in sec:
+                    sec = sec.replace(gid, f"工作經歷（{gtitle}）")
+                if gid in how:
+                    how = how.replace(gid, gtitle)
+            for bid, bmeta in bullet_map.items():
+                if bid in sec:
+                    sec = sec.replace(bid, f"工作經歷（{bmeta['label']}）")
+                if bid in how:
+                    how = how.replace(bid, bmeta["label"])
+            normalized_gaps.append(
+                {
+                    "keyword": item["keyword"].strip(),
+                    "suggested_section": sec,
+                    "how_to_mention": how,
+                }
+            )
+        elif isinstance(item, str) and item.strip():
+            normalized_gaps.append(
+                {
+                    "keyword": item.strip(),
+                    "suggested_section": "專業技能／摘要",
+                    "how_to_mention": "若具備相關經驗，建議於對應經歷或技能欄補充",
+                }
+            )
+    parsed["missing_keywords"] = normalized_gaps
+    parsed["schema_version"] = 2
+    return parsed
 
-    if not use_ai or not api_key:
-        return _heuristic_fallback_analysis(job, bank)
 
-    digest = _build_bank_digest(bank)
-    valid_preset_ids = [p["preset_id"] for p in digest["presets"]]
+def analyze_selected_resume_for_job(
+    job: Dict[str, Any],
+    selected_state: Dict[str, Any],
+    model_override: str | None = None,
+) -> Dict[str, Any]:
+    """Single-shot LLM call returning structured Before/After diffs + section-mapped gaps + 104 cover letter."""
+    load_dotenv(PROJECT_ROOT / ".env", override=True)
+    api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+    model_id = (model_override or os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
 
-    prompt = f"""你是一位嚴謹的求職顧問（Selector & Ranker）。請根據以下「目標職缺 JD」與「求職者真實履歷母庫」，產出結構化 JSON 分析與 104 自我推薦信。
+    if not api_key:
+        return {
+            "success": False,
+            "mode": "no_api_key",
+            "model": model_id,
+            "error": "未設定 GEMINI_API_KEY，無法呼叫 AI 分析。",
+        }
 
-【嚴格約束】
-1. 絕對禁止造假、誇大或捏造母庫中不存在的經歷、數據或技能。
-2. recommended_preset_id 必須從以下清單中擇一：{json.dumps(valid_preset_ids, ensure_ascii=False)}。
-3. highlights_to_prioritize 只能列出母庫中實際存在的 bullet id（最多 3 個）並簡述為何該排在前面。
-4. cover_letter_104（104 自我推薦信）限制在 220～320 字繁體中文，語氣專業沉穩、不浮誇，只引用母庫真實實績對齊 JD 痛點。
-5. 只輸出合法 JSON，不要包含 Markdown 程式碼區塊或額外說明。
+    resume_digest = _digest_selected_state(selected_state)
+    user_guidance = load_prompt_guidance()
+    is_en = resume_digest["lang"] == "en"
+    resume_lang_label = "English" if is_en else "繁體中文（台灣）"
+
+    prompt = f"""你是一位嚴謹的履歷微調顧問。求職者已選定本次投遞要使用的履歷版本，請對照目標 JD，產出可直接並排比對與套用的微調建議與 104 自我推薦信。
+
+{user_guidance}
+
+【語言與輸出要求】
+- 履歷建議改寫內容（summary_suggestion.suggested_text、bullet_suggestions[].suggested_text）必須與原履歷同語言：{resume_lang_label}。
+- 所有修改理由（reason）、缺口建議與 104 自我推薦信一律使用繁體中文。
+- 只輸出合法 JSON，不要包含 Markdown 程式碼區塊或額外文字。
 
 【目標職缺】
 - 公司：{job.get('company', '')}
 - 職稱：{job.get('title', '')}
 - 地點：{job.get('location', '')}
 - 薪資：{job.get('salary_raw', '')}
-- 職缺內容與條件：
-{job.get('description', '')}
-{job.get('requirements', '')}
+- JD 內容：
+{(job.get('description') or '')[:3500]}
+{(job.get('requirements') or '')[:1500]}
 
-【求職者真實履歷母庫】
-{json.dumps(digest, ensure_ascii=False)}
+【求職者已選定的履歷】
+{json.dumps(resume_digest, ensure_ascii=False)}
 
-【輸出 JSON 格式】
+【輸出 JSON 格式（每個欄位皆必填）】
 {{
-  "recommended_preset_id": "字串",
-  "match_score": 0到100整數,
-  "reason": "1-2句推薦該角色的具體理由",
-  "matched_keywords": ["已命中的JD關鍵字", "..."],
-  "missing_keywords": ["JD要求但履歷較少提及的關鍵字", "..."],
-  "highlights_to_prioritize": [
-    {{"id": "bullet_id", "note": "建議往前提的原因（15字內）"}}
+  "summary_suggestion": {{
+    "reason": "1句說明為何這樣微調摘要以貼合本職缺",
+    "suggested_text": "完整的建議版摘要文字（保留**粗體**，字數與原文相近，絕不造假）"
+  }},
+  "group_order_suggestion": {{
+    "recommended_group_ids": ["依JD關聯度從高到低排列所有 experience_groups 的 id"],
+    "reason": "1句說明為何建議這樣排序（若原順序已最佳請說明原因）"
+  }},
+  "bullet_suggestions": [
+    {{
+      "id": "原履歷中實際存在的 highlight id（請至少挑選 2 條最值得微調對齊的經歷）",
+      "reason": "1句說明對齊了 JD 哪項具體需求",
+      "suggested_text": "完整的建議微調版條目文字（保留**粗體**與真實數據，字數與原文相近）"
+    }}
   ],
-  "cover_letter_104": "繁體中文自我推薦信純文字"
+  "missing_keywords": [
+    {{
+      "keyword": "JD重點要求但履歷未明確出現的關鍵字",
+      "suggested_section": "建議放置區塊（例如：專業技能、摘要介紹、或具體某個工作經歷模組名）",
+      "how_to_mention": "一句話說明如何以真實經歷自然帶入（25字內）"
+    }}
+  ],
+  "cover_letter_104": "繁體中文 104 自我推薦信純文字（無 Markdown 符號）"
 }}
 """
 
@@ -150,7 +261,6 @@ def analyze_job_against_bank(job: Dict[str, Any], use_ai: bool = True) -> Dict[s
         from google.genai import types
 
         client = genai.Client(api_key=api_key)
-        model_id = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
         response = client.models.generate_content(
             model=model_id,
             contents=prompt,
@@ -162,15 +272,15 @@ def analyze_job_against_bank(job: Dict[str, Any], use_ai: bool = True) -> Dict[s
         raw_text = (response.text or "").strip()
         raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.IGNORECASE).strip()
         parsed = json.loads(raw_text)
-
-        pid = parsed.get("recommended_preset_id")
-        if pid not in bank.get("presets", {}):
-            pid = bank.get("default_preset", valid_preset_ids[0])
-        parsed["recommended_preset_id"] = pid
-        parsed["recommended_preset_name"] = bank["presets"][pid].get("name", pid)
+        parsed = _enrich_diff_result(parsed, selected_state)
+        parsed["success"] = True
         parsed["mode"] = "gemini"
+        parsed["model"] = model_id
         return parsed
     except Exception as e:
-        fb = _heuristic_fallback_analysis(job, bank)
-        fb["reason"] = f"Gemini 分析暫時無法使用（{e}），已自動切換為關鍵字比對模式。"
-        return fb
+        return {
+            "success": False,
+            "mode": "error",
+            "model": model_id,
+            "error": str(e),
+        }

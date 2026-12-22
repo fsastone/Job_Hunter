@@ -71,8 +71,6 @@
       transition: background 0.15s;
     }
     button:disabled { opacity: 0.55; cursor: not-allowed; }
-    .btn-primary { background: #2563eb; color: #fff; flex: 1; }
-    .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
     .btn-success { background: #059669; color: #fff; flex: 1; }
     .btn-success:hover:not(:disabled) { background: #047857; }
     .btn-secondary { background: #e2e8f0; color: #334155; }
@@ -87,20 +85,31 @@
       border: 1px solid #fecaca;
       color: #991b1b;
     }
-    .score-row {
+    .ok-banner {
+      font-size: 12px;
+      padding: 7px 10px;
+      border-radius: 7px;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+    }
+    .score-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
     }
     .badge-score {
-      background: #4f46e5;
-      color: #fff;
-      font-weight: 700;
-      font-size: 12px;
-      padding: 3px 9px;
+      font-weight: 800;
+      font-size: 14px;
+      padding: 3px 10px;
       border-radius: 999px;
+      color: #fff;
+      background: #2563eb;
     }
+    .badge-score.high { background: #059669; }
+    .badge-score.mid { background: #d97706; }
+    .badge-score.low { background: #dc2626; }
     .badge-preset {
       background: #dbeafe;
       color: #1e40af;
@@ -109,9 +118,20 @@
       padding: 3px 8px;
       border-radius: 6px;
     }
-    .kw-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
-    .kw-hit { background: #d1fae5; color: #065f46; font-size: 11px; padding: 1px 6px; border-radius: 4px; }
-    .kw-miss { background: #fef3c7; color: #92400e; font-size: 11px; padding: 1px 6px; border-radius: 4px; }
+    .kw-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+    .kw-gold { background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; font-size: 11px; padding: 1px 6px; border-radius: 4px; font-weight: 700; }
+    .kw-purple { background: #ede9fe; color: #5b21b6; font-size: 11px; padding: 1px 6px; border-radius: 4px; font-weight: 600; }
+    .kw-green { background: #d1fae5; color: #065f46; font-size: 11px; padding: 1px 6px; border-radius: 4px; font-weight: 600; }
+    .kw-blue { background: #e0f2fe; color: #075985; font-size: 11px; padding: 1px 6px; border-radius: 4px; }
+    .kw-red { background: #fee2e2; color: #991b1b; font-size: 11px; padding: 1px 6px; border-radius: 4px; font-weight: 600; }
+    .info-banner {
+      font-size: 12px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e40af;
+    }
     .muted { font-size: 11px; color: #64748b; }
   </style>
 </head>
@@ -126,6 +146,16 @@
 
   <div class="container">
     <div id="errorBox" class="alert hidden"></div>
+    <div id="infoBanner" class="info-banner hidden"></div>
+
+    <!-- Instant 0-Token Local Score Card (Unified Color-Coded Tags) -->
+    <div id="scoreCard" class="card hidden">
+      <div class="score-header">
+        <span id="resScore" class="badge-score">-- 分</span>
+        <span id="resReason" class="muted" style="color:#475569; text-align:right;"></span>
+      </div>
+      <div id="resUnifiedTags" class="kw-list"></div>
+    </div>
 
     <!-- Extracted JD Form -->
     <div class="card">
@@ -157,38 +187,7 @@
         <textarea id="inpDesc" rows="4" placeholder="開啟 104 / LinkedIn 職缺頁即可自動擷取..."></textarea>
       </div>
       <div class="btn-row">
-        <button id="btnAnalyze" class="btn-primary">🔍 擷取並 AI 分析</button>
-        <button id="btnQuickOpen" class="btn-secondary" title="略過 AI 直接存檔並開啟 Studio">直接開啟</button>
-      </div>
-    </div>
-
-    <!-- Analysis Result Card -->
-    <div id="resultCard" class="card hidden">
-      <div class="score-row">
-        <span id="resPreset" class="badge-preset">推薦角色：--</span>
-        <span id="resScore" class="badge-score">適配度 --%</span>
-      </div>
-      <p id="resReason" class="muted" style="color:#334155;"></p>
-
-      <div>
-        <label>已命中關鍵字</label>
-        <div id="resMatched" class="kw-list"></div>
-      </div>
-      <div>
-        <label>JD 提及但可加強</label>
-        <div id="resMissing" class="kw-list"></div>
-      </div>
-
-      <div>
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
-          <label style="margin:0;">104 自我推薦信（不浮誇、基於母庫真實經歷）</label>
-          <button id="btnCopyCover" class="btn-secondary" style="padding:2px 8px; font-size:11px;">📋 複製</button>
-        </div>
-        <textarea id="resCover" rows="5"></textarea>
-      </div>
-
-      <div class="btn-row">
-        <button id="btnOpenStudio" class="btn-success">🚀 在 Resume Studio 開啟客製化</button>
+        <button id="btnSaveAndOpen" class="btn-success">🚀 存檔並進入 Studio</button>
       </div>
     </div>
   </div>

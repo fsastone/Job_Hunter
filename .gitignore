@@ -11,8 +11,8 @@ Vercel/
 
 # 忽略環境變數檔
 .env
-#*.pdf
-#*.yaml
+*.pdf
+*.yaml
 *.db
 
 # 忽略 Gemini 暫存
