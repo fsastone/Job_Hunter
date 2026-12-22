@@ -31,6 +31,8 @@ BACKEND_DIR = CURRENT_DIR.parent.parent
 PROJECT_ROOT = BACKEND_DIR.parent
 MASTER_BANK_ZH_PATH = CURRENT_DIR / "master_bank.yaml"
 MASTER_BANK_EN_PATH = CURRENT_DIR / "master_bank_en.yaml"
+MASTER_BANK_ZH_EXAMPLE = CURRENT_DIR / "master_bank.example.yaml"
+MASTER_BANK_EN_EXAMPLE = CURRENT_DIR / "master_bank_en.example.yaml"
 APPLICATIONS_DIR = PROJECT_ROOT / "output" / "applications"
 
 
@@ -38,8 +40,19 @@ def get_bank_path(lang: str = "zh") -> Path:
     return MASTER_BANK_EN_PATH if lang == "en" else MASTER_BANK_ZH_PATH
 
 
-def load_master_bank(lang: str = "zh", bank_path: Optional[Path] = None) -> Dict[str, Any]:
+def ensure_bank_exists(lang: str = "zh", bank_path: Optional[Path] = None) -> Path:
+    """Auto-bootstrap local master bank from .example.yaml on first run (never overwrites existing)."""
     path = bank_path or get_bank_path(lang)
+    if not path.exists():
+        example = MASTER_BANK_EN_EXAMPLE if lang == "en" else MASTER_BANK_ZH_EXAMPLE
+        if example.exists():
+            shutil.copy2(str(example), str(path))
+            print(f"[Bootstrap] 首次啟動：已從 {example.name} 自動建立 {path.name}")
+    return path
+
+
+def load_master_bank(lang: str = "zh", bank_path: Optional[Path] = None) -> Dict[str, Any]:
+    path = ensure_bank_exists(lang, bank_path)
     with open(path, "r", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
@@ -368,44 +381,63 @@ def compile_state_to_plain_text_104(state: Dict[str, Any]) -> Dict[str, str]:
 # Bank Mutations: Save, Rename, Create/Bind Paired Preset
 # ---------------------------------------------------------------------------
 def _apply_state_items_to_bank(bank: Dict[str, Any], state: Dict[str, Any]) -> Tuple[List[str], List[str], List[str]]:
-    """Update shared text items in bank and return (group_order, enabled_highlights, enabled_leadership)."""
-    bank_groups = {g["id"]: g for g in bank.get("experience_groups", [])}
+    """Update shared profile, header, education, groups, highlights, and leadership in bank."""
+    if state.get("profile"):
+        bank["profile"] = copy.deepcopy(state["profile"])
+    if state.get("experience_header"):
+        bank["experience_header"] = copy.deepcopy(state["experience_header"])
+    if state.get("education") is not None:
+        bank["education"] = copy.deepcopy(state["education"])
+
     group_order: List[str] = []
     enabled_highlights: List[str] = []
+    new_bank_groups: List[Dict[str, Any]] = []
 
     for g in state.get("experience_groups", []):
         gid = g["id"]
         if g.get("enabled", True):
             group_order.append(gid)
-        if gid in bank_groups:
-            bank_groups[gid]["title"] = re.sub(r"^\d+\.\s*", "", g.get("title", "").strip())
-            bank_hl_map = {h["id"]: h for h in bank_groups[gid].get("highlights", [])}
-            for h in g.get("highlights", []):
-                if h.get("enabled", True):
-                    enabled_highlights.append(h["id"])
-                if h["id"] in bank_hl_map:
-                    bank_hl_map[h["id"]]["text"] = h.get("text", "")
-                else:
-                    bank_groups[gid].setdefault("highlights", []).append(
-                        {
-                            "id": h["id"],
-                            "priority": h.get("priority", 2),
-                            "tags": h.get("tags", []),
-                            "text": h.get("text", ""),
-                        }
-                    )
+        clean_title = re.sub(r"^\d+\.\s*", "", (g.get("title") or "").strip())
+        hls_clean: List[Dict[str, Any]] = []
+        for h in g.get("highlights", []):
+            if h.get("enabled", True):
+                enabled_highlights.append(h["id"])
+            hls_clean.append(
+                {
+                    "id": h["id"],
+                    "priority": h.get("priority", 2),
+                    "tags": h.get("tags", []),
+                    "text": h.get("text", ""),
+                }
+            )
+        new_bank_groups.append(
+            {
+                "id": gid,
+                "title": clean_title,
+                "tags": g.get("tags", []),
+                "highlights": hls_clean,
+            }
+        )
+    bank["experience_groups"] = new_bank_groups
 
-    bank_leads = {item["id"]: item for item in bank.get("leadership_items", [])}
     enabled_leadership: List[str] = []
+    new_bank_leads: List[Dict[str, Any]] = []
     for item in state.get("leadership_items", []):
         if item.get("enabled", True):
             enabled_leadership.append(item["id"])
-        if item["id"] in bank_leads:
-            bank_leads[item["id"]]["text"] = item.get("text", "")
+        new_bank_leads.append(
+            {
+                "id": item["id"],
+                "priority": item.get("priority", 2),
+                "tags": item.get("tags", []),
+                "text": item.get("text", ""),
+            }
+        )
+    bank["leadership_items"] = new_bank_leads
 
-    if state.get("skills", {}).get("certifications"):
+    if state.get("skills", {}).get("certifications") is not None:
         bank.setdefault("skills", {})["certifications"] = state["skills"]["certifications"]
-    if state.get("skills", {}).get("languages"):
+    if state.get("skills", {}).get("languages") is not None:
         bank.setdefault("skills", {})["languages"] = state["skills"]["languages"]
     if state.get("design"):
         bank["design"] = copy.deepcopy(state["design"])
@@ -523,10 +555,11 @@ def create_application_snapshot(
     plain_text_104: Optional[Dict[str, str]] = None,
     job_url: str = "",
     notes: str = "",
+    external_export_dir: str = "",
 ) -> Dict[str, Any]:
     """
-    Save an immutable snapshot (YAML + PDF + optional 104 plain text) and log to SQLite.
-    Reuses same-day `YYYY-MM-DD_{company}_{role}` folder so ZH & EN versions sit together.
+    Save an immutable snapshot inside `output/applications/` (for Studio history)
+    AND optionally copy a user-ready PDF to `external_export_dir` for renaming/attaching.
     """
     if str(BACKEND_DIR) not in sys.path:
         sys.path.insert(0, str(BACKEND_DIR))
@@ -544,7 +577,6 @@ def create_application_snapshot(
     yaml_out = snap_dir / f"resume_{lang_tag.lower()}.yaml"
     pdf_out = snap_dir / f"{slug_company}_{slug_role}_{lang_tag}.pdf"
 
-    # If the exact same language file already exists today, append timestamp to keep snapshots immutable
     if pdf_out.exists():
         ts = datetime.now().strftime("%H%M%S")
         yaml_out = snap_dir / f"resume_{lang_tag.lower()}_{ts}.yaml"
@@ -554,6 +586,18 @@ def create_application_snapshot(
         yaml.safe_dump(rendercv_yaml, f, allow_unicode=True, sort_keys=False, width=1000)
 
     shutil.copy2(str(rendered_pdf_path), str(pdf_out))
+
+    # Optional user-facing copy in external_export_dir (so user can rename/move freely)
+    external_pdf_out = None
+    if external_export_dir and external_export_dir.strip():
+        try:
+            ext_dir = Path(external_export_dir.strip()).expanduser()
+            ext_dir.mkdir(parents=True, exist_ok=True)
+            ext_pdf = ext_dir / f"{slug_company}_{slug_role}_{lang_tag}.pdf"
+            shutil.copy2(str(rendered_pdf_path), str(ext_pdf))
+            external_pdf_out = str(ext_pdf)
+        except Exception:
+            external_pdf_out = None
 
     txt_out = None
     if plain_text_104 and plain_text_104.get("full_text"):
@@ -582,6 +626,7 @@ def create_application_snapshot(
         "lang": lang,
         "yaml_path": str(yaml_out),
         "pdf_path": str(pdf_out),
+        "external_pdf_path": external_pdf_out,
         "txt_104_path": str(txt_out) if txt_out else None,
         "folder": str(snap_dir),
     }

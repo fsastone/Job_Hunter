@@ -184,6 +184,15 @@ def list_application_snapshots(limit=50):
     return rows
 
 
+def get_application_by_id(app_id):
+    """依 ID 查詢單筆投遞快照"""
+    init_db()
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM applications WHERE id = ?", (app_id,)).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
 def upsert_captured_job(
     url,
     title,

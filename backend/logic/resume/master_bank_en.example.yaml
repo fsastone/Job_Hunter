@@ -1,0 +1,163 @@
+# Example Master Resume Bank (English - Fictional Demo Data)
+# Auto-copied to `master_bank_en.yaml` on first launch if no local English bank exists.
+
+version: "1.0"
+lang: "en"
+default_preset: "PM"
+
+profile:
+  name: Alex Lin
+  location: Taipei, Taiwan
+  email: alex.lin@example.com
+  phone: tel:+886-9-0000-0000
+  social_networks:
+    - network: GitHub
+      username: alexlin-demo
+
+summaries:
+  pm:
+    label: "SaaS Product & Project Manager (Demo EN)"
+    text: "**Product & Project Manager** with hands-on experience delivering B2B cloud SaaS platforms from discovery and technical specification through agile execution and launch. Skilled in data-driven funnel optimization, cross-functional engineering collaboration, and scalable billing/automation workflows."
+
+experience_header:
+  company: CloudPulse Technologies Inc. (B2B SaaS Collaboration Platform)
+  start_date: "2022-03"
+  end_date: "2026-01"
+  role: Product & Project Manager
+  location: Taipei, Taiwan
+
+experience_groups:
+  - id: grp_platform_delivery
+    title: Core SaaS Platform Delivery & Growth
+    tags: [SaaS, Agile, Product, Delivery]
+    highlights:
+      - id: exp_billing_revamp
+        priority: 1
+        tags: [Billing, SaaS, API]
+        text: "**Led Subscription Billing Overhaul**: Partnered with 6 engineers and finance stakeholders to unify billing APIs, cutting monthly reconciliation time by **75%** and enabling multi-currency invoicing."
+      - id: exp_onboarding_funnel
+        priority: 1
+        tags: [Growth, Analytics, UX]
+        text: "**Redesigned Enterprise Onboarding**: Identified drop-off bottlenecks via event analytics and launched a self-serve setup wizard, lifting trial-to-paid conversion by **18%** and reducing setup tickets by 40%."
+
+  - id: grp_automation_ops
+    title: Engineering Workflow & Support Automation
+    tags: [Automation, Data, CI/CD]
+    highlights:
+      - id: exp_release_pipeline
+        priority: 1
+        tags: [CI/CD, Release, Agile]
+        text: "**Standardized Release & QA Pipeline**: Implemented automated release checklists and regression gates, reducing bi-weekly deployment rollback rates from **8% to under 1%**."
+      - id: exp_support_bot
+        priority: 2
+        tags: [AI, Support, KnowledgeBase]
+        text: "**Deployed Semantic Knowledge Assistant**: Indexed 300+ help articles with semantic search, cutting average technical support response time from **4 hours to 25 minutes**."
+
+leadership_items:
+  - id: lead_oss_tooling
+    priority: 1
+    tags: [OpenSource, Python]
+    text: "**Open-Source Tooling Maintainer**: Built and maintained a Markdown linter project (150+ GitHub Stars) with automated GitHub Actions workflows."
+  - id: lead_agile_guild
+    priority: 2
+    tags: [Agile, Mentoring]
+    text: "**Internal Agile Guild Lead**: Facilitated monthly retrospectives across 4 product squads to standardize backlog prioritization and capacity planning."
+
+skills:
+  certifications: "PMP, AWS Certified Cloud Practitioner"
+  languages: "Mandarin (Native), English (Fluent / TOEIC 900)"
+
+education:
+  - institution: National Cheng Kung University
+    area: Department of Management Information Systems
+    degree: Bachelor
+    start_date: 2017
+    end_date: 2021
+
+presets:
+  PM:
+    name: "SaaS Product & Project Manager (EN Demo)"
+    summary_id: pm
+    group_order:
+      - grp_platform_delivery
+      - grp_automation_ops
+    enabled_highlights:
+      - exp_billing_revamp
+      - exp_onboarding_funnel
+      - exp_release_pipeline
+      - exp_support_bot
+    enabled_leadership:
+      - lead_oss_tooling
+      - lead_agile_guild
+    tech_skills: "Jira, Confluence, SQL, Python, REST API, Figma, AWS, GitHub Actions, GA4"
+
+design:
+  theme: engineeringresumes
+  page:
+    size: a4
+    top_margin: 1.2cm
+    bottom_margin: 1.1cm
+    left_margin: 1.2cm
+    right_margin: 1.2cm
+    show_footer: true
+    show_top_note: false
+  colors:
+    body: rgb(38, 38, 38)
+    name: rgb(31, 78, 140)
+    headline: rgb(65, 119, 166)
+    connections: rgb(0, 79, 144)
+    section_titles: rgb(65, 119, 166)
+    links: rgb(0, 79, 144)
+    footer: rgb(65, 119, 166)
+    top_note: rgb(128, 128, 128)
+  typography:
+    font_family:
+      body: Noto Sans
+      name: Noto Sans
+      headline: Noto Sans
+      connections: Noto Sans
+      section_titles: Noto Sans
+    font_size:
+      body: 10pt
+      name: 22pt
+      headline: 11pt
+      connections: 10pt
+      section_titles: 1.1em
+    bold:
+      name: true
+      headline: false
+      connections: false
+      section_titles: true
+    line_spacing: 0.75em
+  entries:
+    date_and_location_width: 4.15cm
+    highlights:
+      bullet: ◆
+      nested_bullet: •
+      space_left: 0cm
+      space_above: 0.2cm
+      space_between_items: 0.1cm
+      space_between_bullet_and_text: 0.8em
+  section_titles:
+    type: with_partial_line
+    line_thickness: 0.5pt
+    space_above: 0.6cm
+    space_below: 0.3cm
+  sections:
+    allow_page_break: true
+    space_between_regular_entries: 0.2cm
+    space_between_text_based_entries: 0.1cm
+  header:
+    alignment: center
+    space_below_name: 0.5cm
+    space_below_headline: 0.3cm
+    space_below_connections: 0.7cm
+    connections:
+      phone_number_format: E164
+      separator: '|'
+      show_icons: false
+  templates:
+    footer: "Generated with Job Hunter Resume Studio | CURRENT_DATE"
+
+locale:
+  language: english

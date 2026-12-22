@@ -29,8 +29,9 @@ DEFAULT_USER_PROMPT_GUIDANCE = """【最高原則 — 嚴格防幻覺與防爆�
 1. 絕對禁止造假、誇大或捏造原履歷中不存在的經歷、數據、年資或技能。
 2. 摘要（summary_suggestion）與單條經歷（bullet_suggestions）的建議改寫，字數必須與原文相近（誤差 ±10% 以內），並保留原本的 Markdown `**粗體**` 風格，以免 PDF 超出 1 頁。
 3. 必須提供「摘要修改建議」（summary_suggestion）以及「2～3 條最值得微調的工作經歷」（bullet_suggestions），只調整開頭切角與對齊 JD 術語，維持真實數據。
-4. 缺口關鍵字（missing_keywords）不可只列名詞，每一項都必須明確指出「建議放在履歷哪個區塊（例如：專業技能、摘要介紹、或哪一段工作經歷）」以及「如何在不造假的前提下自然帶入」。
-5. 104 自我推薦信（cover_letter_104）：語氣專業沉穩、不浮誇、無 Markdown 符號，限制 220～320 字繁體中文。結構：簡短自我定位對齊職稱 → 挑選 2 項最貼合 JD 痛點的真實實績（附數據） → 表達面談意願。"""
+4. 若履歷中有與本職缺關聯度偏低的經歷條目，請在 trim_suggestions 提出建議：若仍具跨領域加分價值則建議 "deemphasize"（去粗體淡化），若幾乎無關或恐使焦點發散則建議 "hide"（暫時隱藏）。
+5. 缺口關鍵字（missing_keywords）不可只列名詞，每一項都必須明確指出「建議放在履歷哪個區塊（例如：專業技能、摘要介紹、或哪一段工作經歷）」以及「如何在不造假的前提下自然帶入」。
+6. 104 自我推薦信（cover_letter_104）：語氣專業沉穩、不浮誇、無 Markdown 符號，限制 220～320 字繁體中文。結構：簡短自我定位對齊職稱 → 挑選 2 項最貼合 JD 痛點的真實實績（附數據） → 表達面談意願。"""
 
 
 def load_prompt_guidance() -> str:
@@ -147,6 +148,30 @@ def _enrich_diff_result(parsed: Dict[str, Any], selected_state: Dict[str, Any]) 
             )
     parsed["bullet_suggestions"] = enriched_bullets
 
+    # 3.5. Trim / De-emphasize suggestions (never show raw IDs)
+    enriched_trims: List[Dict[str, Any]] = []
+    for tr in parsed.get("trim_suggestions") or []:
+        if not isinstance(tr, dict):
+            continue
+        bid = tr.get("id")
+        if bid in bullet_map:
+            meta = bullet_map[bid]
+            action = tr.get("action", "deemphasize")
+            if action not in ("deemphasize", "hide"):
+                action = "deemphasize"
+            enriched_trims.append(
+                {
+                    "id": bid,
+                    "group_id": meta["group_id"],
+                    "group_title": meta["group_title"],
+                    "label": meta["label"],
+                    "action": action,
+                    "reason": (tr.get("reason") or "").strip(),
+                    "original_text": meta["original_text"],
+                }
+            )
+    parsed["trim_suggestions"] = enriched_trims
+
     # 4. Normalize missing_keywords into structured objects with human-readable section names
     normalized_gaps: List[Dict[str, str]] = []
     for item in parsed.get("missing_keywords") or []:
@@ -245,6 +270,13 @@ def analyze_selected_resume_for_job(
       "suggested_text": "完整的建議微調版條目文字（保留**粗體**與真實數據，字數與原文相近）"
     }}
   ],
+  "trim_suggestions": [
+    {{
+      "id": "原履歷中與本職缺關聯度較低的 highlight id（若都高度相關可為空陣列，最多 2 條）",
+      "action": "deemphasize（建議去粗體淡化）或 hide（建議暫時隱藏）",
+      "reason": "1句說明為何建議淡化或隱藏"
+    }}
+  ],
   "missing_keywords": [
     {{
       "keyword": "JD重點要求但履歷未明確出現的關鍵字",
@@ -284,3 +316,79 @@ def analyze_selected_resume_for_job(
             "model": model_id,
             "error": str(e),
         }
+
+
+def translate_zh_to_en_with_style(
+    zh_state: Dict[str, Any],
+    ref_en_state: Dict[str, Any],
+    model_override: str | None = None,
+) -> Dict[str, Any]:
+    """
+    Translate a Chinese resume workspace state into concise English, strictly
+    mirroring the tone, phrasing, and conciseness of `ref_en_state`.
+    """
+    load_dotenv(PROJECT_ROOT / ".env", override=True)
+    api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+    model_id = (model_override or os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
+
+    if not api_key:
+        return {"success": False, "error": "未設定 GEMINI_API_KEY，無法執行 AI 翻譯。"}
+
+    zh_digest = _digest_selected_state(zh_state)
+    en_ref_digest = _digest_selected_state(ref_en_state)
+
+    prompt = f"""You are an expert bilingual tech resume translator.
+Translate the candidate's LATEST Chinese resume into crisp, ATS-friendly English by strictly imitating the exact writing style, conciseness, action-verb phrasing, and Markdown `**bold**` formatting of the provided Reference English Resume.
+
+【Strict Rules】
+1. NEVER fabricate, exaggerate, or add facts/metrics not present in the Chinese resume.
+2. Keep English bullets concise (1-2 lines each) so the final PDF fits comfortably on 1 page, matching the density of the Reference English Resume.
+3. Preserve all `id` values exactly so each translated group/bullet maps 1-to-1 back to the editor.
+4. Preserve Markdown `**bold**` lead-ins and `[**Label**](url)` links if present.
+5. Output ONLY valid JSON (no markdown fences, no commentary).
+
+【Reference English Resume (Style & Tone Benchmark)】
+{json.dumps(en_ref_digest, ensure_ascii=False)}
+
+【Latest Chinese Resume (Source to Translate)】
+{json.dumps(zh_digest, ensure_ascii=False)}
+
+【Output JSON Schema】
+{{
+  "summary_en": "Translated concise English summary (matching reference length and tone)",
+  "experience_groups_en": [
+    {{
+      "id": "same group id as Chinese source",
+      "title": "Concise English group title",
+      "highlights": [
+        {{
+          "id": "same highlight id as Chinese source",
+          "text": "Concise English bullet with **bold** lead-in"
+        }}
+      ]
+    }}
+  ],
+  "tech_skills_en": "Comma-separated English technical skills"
+}}
+"""
+
+    try:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=api_key)
+        response = client.models.generate_content(
+            model=model_id,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0.15,
+            ),
+        )
+        raw_text = (response.text or "").strip()
+        raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.IGNORECASE).strip()
+        parsed = json.loads(raw_text)
+        parsed["success"] = True
+        return parsed
+    except Exception as e:
+        return {"success": False, "error": str(e)}

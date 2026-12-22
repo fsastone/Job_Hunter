@@ -41,6 +41,7 @@ if str(BACKEND_DIR) not in sys.path:
 from backend.core.database import (
     cleanup_stale_jobs,
     delete_saved_job,
+    get_application_by_id,
     get_job_by_id,
     init_db,
     list_application_snapshots,
@@ -70,6 +71,7 @@ from backend.logic.resume.job_analyzer import (
     analyze_selected_resume_for_job,
     load_prompt_guidance,
     save_prompt_guidance,
+    translate_zh_to_en_with_style,
 )
 from backend.logic.resume.local_scorer import (
     load_keywords_config,
@@ -138,6 +140,7 @@ class UpdateJobPayload(BaseModel):
 
 class KeywordsConfigPayload(BaseModel):
     weights: Dict[str, int]
+    external_export_dir: str = ""
     target_companies: List[str] = []
     core_keywords: List[str]
     bonus_keywords: List[str]
@@ -151,6 +154,12 @@ class AiAnalyzePayload(BaseModel):
 
 class PromptConfigPayload(BaseModel):
     prompt_text: str
+
+
+class TranslateEnPayload(BaseModel):
+    zh_preset_id: Optional[str] = None
+    en_state: Dict[str, Any]
+    model: Optional[str] = None
 
 
 @app.on_event("startup")
@@ -325,6 +334,7 @@ def export_application(payload: ExportSnapshotPayload):
             raise HTTPException(status_code=400, detail=f"RenderCV 渲染失敗: {err}")
 
     plain_text_104 = compile_state_to_plain_text_104(payload.state)
+    ext_dir = load_keywords_config().get("external_export_dir", "")
     snap = create_application_snapshot(
         company=payload.company.strip(),
         role_title=payload.role_title.strip(),
@@ -336,6 +346,7 @@ def export_application(payload: ExportSnapshotPayload):
         plain_text_104=plain_text_104,
         job_url=payload.job_url.strip(),
         notes=payload.notes.strip(),
+        external_export_dir=ext_dir,
     )
     return {
         "success": True,
@@ -347,6 +358,40 @@ def export_application(payload: ExportSnapshotPayload):
 @app.get("/api/applications")
 def get_applications():
     return {"applications": list_application_snapshots(limit=50)}
+
+
+@app.get("/api/applications/{app_id}/pdf")
+def open_application_pdf(app_id: int):
+    from urllib.parse import quote
+
+    app_row = get_application_by_id(app_id)
+    if not app_row:
+        raise HTTPException(status_code=404, detail="找不到該筆投遞紀錄")
+    pdf_path = Path(app_row.get("pdf_path") or "")
+    if not pdf_path.exists():
+        raise HTTPException(status_code=404, detail="專案內部 PDF 檔案已遺失")
+    encoded_name = quote(pdf_path.name)
+    return FileResponse(
+        path=str(pdf_path),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename*=UTF-8''{encoded_name}"},
+    )
+
+
+@app.post("/api/translate-en")
+def api_translate_zh_to_en(payload: TranslateEnPayload):
+    """3-column style-matched translation: ZH source + EN reference -> AI EN draft."""
+    zh_bank = load_master_bank("zh")
+    zh_state = build_workspace_state(zh_bank, lang="zh", preset_key=payload.zh_preset_id)
+    res = translate_zh_to_en_with_style(zh_state, payload.en_state, model_override=payload.model)
+    if not res.get("success"):
+        raise HTTPException(status_code=502, detail=f"AI 翻譯失敗: {res.get('error', 'unknown')}")
+    return {
+        "success": True,
+        "zh_source": zh_state,
+        "en_reference": payload.en_state,
+        "en_translated": res,
+    }
 
 
 # ---------------------------------------------------------------------------

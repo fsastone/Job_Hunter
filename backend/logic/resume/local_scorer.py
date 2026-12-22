@@ -15,6 +15,7 @@ Combines:
 from __future__ import annotations
 
 import re
+import shutil
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -32,6 +33,7 @@ from backend.logic.analyzer.company_scorer import CompanyScorer
 from backend.logic.resume.bank_manager import load_master_bank, strip_markdown
 
 KEYWORDS_CONFIG_PATH = CURRENT_DIR / "scoring_keywords.yaml"
+KEYWORDS_EXAMPLE_PATH = CURRENT_DIR / "scoring_keywords.example.yaml"
 
 _COMPANY_SCORER_SINGLETON: Optional[CompanyScorer] = None
 
@@ -44,6 +46,9 @@ def _get_company_scorer() -> CompanyScorer:
 
 
 def load_keywords_config(path: Path = KEYWORDS_CONFIG_PATH) -> Dict[str, Any]:
+    if not path.exists() and KEYWORDS_EXAMPLE_PATH.exists():
+        shutil.copy2(str(KEYWORDS_EXAMPLE_PATH), str(path))
+        print(f"[Bootstrap] 首次啟動：已從 {KEYWORDS_EXAMPLE_PATH.name} 自動建立 {path.name}")
     with open(path, "r", encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
     data.setdefault("weights", {})
@@ -51,6 +56,7 @@ def load_keywords_config(path: Path = KEYWORDS_CONFIG_PATH) -> Dict[str, Any]:
     data.setdefault("core_keywords", [])
     data.setdefault("bonus_keywords", [])
     data.setdefault("red_flag_keywords", [])
+    data.setdefault("external_export_dir", str(PROJECT_ROOT / "output" / "resumes"))
     return data
 
 
@@ -69,6 +75,7 @@ def save_keywords_config(config: Dict[str, Any], path: Path = KEYWORDS_CONFIG_PA
             "salary_negotiable_bonus": int(w.get("salary_negotiable_bonus", 3)),
             "company_blacklist_penalty": int(w.get("company_blacklist_penalty", -40)),
         },
+        "external_export_dir": str(config.get("external_export_dir") or "").strip(),
         "target_companies": [k.strip() for k in config.get("target_companies", []) if str(k).strip()],
         "core_keywords": [k.strip() for k in config.get("core_keywords", []) if str(k).strip()],
         "bonus_keywords": [k.strip() for k in config.get("bonus_keywords", []) if str(k).strip()],

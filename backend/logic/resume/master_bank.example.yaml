@@ -1,0 +1,182 @@
+# Example Master Resume Bank (Traditional Chinese - Fictional Demo Data)
+# First-time users: Resume Studio automatically copies this file to `master_bank.yaml`
+# (which is git-ignored) so you can customize it freely without exposing personal data.
+
+version: "1.0"
+default_preset: "PM"
+
+profile:
+  name: 林宇軒 Alex Lin
+  location: 台北市, 台灣
+  email: alex.lin@example.com
+  phone: tel:+886-9-0000-0000
+  social_networks:
+    - network: GitHub
+      username: alexlin-demo
+
+summaries:
+  pm:
+    label: "SaaS 產品與專案經理（範例預設）"
+    text: "**具備雲端 SaaS 平台建置與跨團隊交付經驗的產品專案經理**，專精於從需求探索、規格撰寫、敏捷衝刺管理到上線維運的完整生命週期。擅長透過數據儀表板定位用戶留存痛點，並與前後端工程師協作優化系統架構，曾主導企業級計費模組改版與自動化客服導入，確保關鍵專案如期如質交付。"
+  tpm:
+    label: "技術專案經理 TPM（範例預設）"
+    text: "**具全端技術背景與雲端架構理解力的技術專案經理 (TPM)**，熟悉微服務拆解、API 串接規範與 CI/CD 發布流程。擅長協調跨國研發與產品團隊，建立透明的里程碑追蹤與風險預警機制，在兼顧系統穩定度與開發速度的前提下推進核心平台升級。"
+
+experience_header:
+  company: 雲脈科技股份有限公司（B2B 雲端協作 SaaS 新創）
+  start_date: "2022-03"
+  end_date: "2026-01"
+  role: 產品專案經理 (Product & Project Manager)
+  location: 台北市
+
+experience_groups:
+  - id: grp_platform_delivery
+    title: 核心 SaaS 平台改版與交付管理
+    tags: [SaaS, Agile, Product, Delivery]
+    highlights:
+      - id: exp_billing_revamp
+        priority: 1
+        tags: [Billing, SaaS, Cross-Functional]
+        text: "**主導訂閱計費系統重構**： 協調 6 名工程師與財務團隊，將原本分散的計費邏輯整合為統一 API 服務，使月結對帳作業時間**縮短 75%**，並支援多幣別自動開立發票。"
+      - id: exp_onboarding_funnel
+        priority: 1
+        tags: [Growth, Analytics, UX]
+        text: "**優化企業客戶導入流程**： 透過事件追蹤分析找出註冊流失節點，重新設計自助式引導精靈，將試用轉付費轉換率**提升 18%**，客服初期設定工單減少 40%。"
+
+  - id: grp_automation_ops
+    title: 內部研發流程與數據自動化
+    tags: [Automation, Data, CI/CD]
+    highlights:
+      - id: exp_release_pipeline
+        priority: 1
+        tags: [CI/CD, Release, Agile]
+        text: "**建立自動化發布與回歸檢查機制**： 導入標準化版本發布清單與自動化腳本，將每週雙次上線的回滾率**由 8% 降至 1% 以下**，大幅提升交付可預測性。"
+      - id: exp_support_bot
+        priority: 2
+        tags: [AI, Support, KnowledgeBase]
+        text: "**導入知識庫檢索輔助系統**： 整理逾 300 篇產品說明文件並串接語意檢索介面，協助技術支援團隊將常見問題平均回覆時間**從 4 小時縮減至 25 分鐘**。"
+
+leadership_items:
+  - id: lead_oss_tooling
+    priority: 1
+    tags: [OpenSource, Python]
+    text: "**開源自動化小工具維護者**： 撰寫並維護開源 Markdown 文件檢查工具，累積超過 150 Stars，熟悉 GitHub Actions 與文件工程。"
+  - id: lead_agile_guild
+    priority: 2
+    tags: [Agile, Mentoring]
+    text: "**公司敏捷實踐社群發起人**： 每月舉辦跨團隊回顧工作坊，協助 4 組產品線建立標準化的需求評分與容量規劃流程。"
+
+skills:
+  certifications: "PMP 國際專案管理師、AWS Certified Cloud Practitioner"
+  languages: "中文 (母語)、英文 (商務流利 / TOEIC 900)"
+
+education:
+  - institution: 國立成功大學
+    area: 資訊管理學系
+    degree: 學士
+    start_date: 2017
+    end_date: 2021
+
+presets:
+  PM:
+    name: "SaaS 產品專案經理（範例）"
+    summary_id: pm
+    group_order:
+      - grp_platform_delivery
+      - grp_automation_ops
+    enabled_highlights:
+      - exp_billing_revamp
+      - exp_onboarding_funnel
+      - exp_release_pipeline
+      - exp_support_bot
+    enabled_leadership:
+      - lead_oss_tooling
+      - lead_agile_guild
+    tech_skills: "Jira, Confluence, SQL, Python, REST API, Figma, AWS, GitHub Actions, GA4"
+
+  TPM:
+    name: "技術專案經理 TPM（範例）"
+    summary_id: tpm
+    group_order:
+      - grp_automation_ops
+      - grp_platform_delivery
+    enabled_highlights:
+      - exp_release_pipeline
+      - exp_support_bot
+      - exp_billing_revamp
+      - exp_onboarding_funnel
+    enabled_leadership:
+      - lead_oss_tooling
+      - lead_agile_guild
+    tech_skills: "Python, SQL, Docker, AWS, CI/CD, REST API, Jira, GitHub Actions, System Design"
+
+design:
+  theme: engineeringresumes
+  page:
+    size: a4
+    top_margin: 1.2cm
+    bottom_margin: 1.1cm
+    left_margin: 1.2cm
+    right_margin: 1.2cm
+    show_footer: true
+    show_top_note: false
+  colors:
+    body: rgb(38, 38, 38)
+    name: rgb(31, 78, 140)
+    headline: rgb(65, 119, 166)
+    connections: rgb(0, 79, 144)
+    section_titles: rgb(65, 119, 166)
+    links: rgb(0, 79, 144)
+    footer: rgb(65, 119, 166)
+    top_note: rgb(128, 128, 128)
+  typography:
+    font_family:
+      body: Noto Sans
+      name: Noto Sans
+      headline: Noto Sans
+      connections: Noto Sans
+      section_titles: Noto Sans
+    font_size:
+      body: 10pt
+      name: 22pt
+      headline: 11pt
+      connections: 10pt
+      section_titles: 1.1em
+    bold:
+      name: true
+      headline: false
+      connections: false
+      section_titles: true
+    line_spacing: 0.75em
+  entries:
+    date_and_location_width: 4.15cm
+    highlights:
+      bullet: ◆
+      nested_bullet: •
+      space_left: 0cm
+      space_above: 0.1cm
+      space_between_items: 0.05cm
+      space_between_bullet_and_text: 0.8em
+  section_titles:
+    type: with_partial_line
+    line_thickness: 0.5pt
+    space_above: 0.6cm
+    space_below: 0.3cm
+  sections:
+    allow_page_break: true
+    space_between_regular_entries: 0.2cm
+    space_between_text_based_entries: 0.1cm
+  header:
+    alignment: center
+    space_below_name: 0.5cm
+    space_below_headline: 0.3cm
+    space_below_connections: 0.7cm
+    connections:
+      phone_number_format: E164
+      separator: '|'
+      show_icons: false
+  templates:
+    footer: "Generated with Job Hunter Resume Studio | CURRENT_DATE"
+
+locale:
+  language: english

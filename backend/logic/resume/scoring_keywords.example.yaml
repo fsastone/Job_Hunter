@@ -1,0 +1,57 @@
+# Example Local Zero-Token Scoring Config (Demo Template)
+# Auto-copied to `scoring_keywords.yaml` on first launch if no local config exists.
+
+weights:
+  base_score: 35
+  core_weight: 6
+  bonus_weight: 2
+  red_flag_weight: -15
+  company_public_bonus: 15
+  company_foreign_bonus: 15
+  company_target_bonus: 15
+  salary_1m_bonus: 15
+  salary_negotiable_bonus: 3
+  company_blacklist_penalty: -40
+
+external_export_dir: ""
+
+target_companies:
+  - Google
+  - Microsoft
+  - AWS
+  - NVIDIA
+  - Apple
+  - Synology
+  - Trend Micro
+  - SHOPLINE
+  - Appier
+
+core_keywords:
+  - Product Manager
+  - Project Manager
+  - 產品經理
+  - 專案經理
+  - SaaS
+  - AI
+  - Python
+  - SQL
+  - Agile
+  - 跨部門
+
+bonus_keywords:
+  - AWS
+  - GCP
+  - Docker
+  - API
+  - CI/CD
+  - Jira
+  - Figma
+  - 數據分析
+  - English
+
+red_flag_keywords:
+  - 輪班
+  - 大夜班
+  - 派遣
+  - 陌生開發
+  - 電銷

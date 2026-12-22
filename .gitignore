@@ -9,10 +9,11 @@ backend/data/
 Vercel/
 
 
-# 忽略環境變數檔
+# 忽略環境變數檔與個人履歷/資料庫
 .env
 *.pdf
 *.yaml
+!*.example.yaml
 *.db
 
 # 忽略 Gemini 暫存
