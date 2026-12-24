@@ -158,7 +158,8 @@ class PromptConfigPayload(BaseModel):
 
 class TranslateEnPayload(BaseModel):
     zh_preset_id: Optional[str] = None
-    en_state: Dict[str, Any]
+    ref_en_preset_id: Optional[str] = None
+    en_state: Optional[Dict[str, Any]] = None
     model: Optional[str] = None
 
 
@@ -380,16 +381,26 @@ def open_application_pdf(app_id: int):
 
 @app.post("/api/translate-en")
 def api_translate_zh_to_en(payload: TranslateEnPayload):
-    """3-column style-matched translation: ZH source + EN reference -> AI EN draft."""
+    """3-column style-matched translation: ZH source + chosen EN reference -> AI EN draft."""
     zh_bank = load_master_bank("zh")
     zh_state = build_workspace_state(zh_bank, lang="zh", preset_key=payload.zh_preset_id)
-    res = translate_zh_to_en_with_style(zh_state, payload.en_state, model_override=payload.model)
+
+    if payload.ref_en_preset_id:
+        en_bank = load_master_bank("en")
+        ref_en_state = build_workspace_state(en_bank, lang="en", preset_key=payload.ref_en_preset_id)
+    elif payload.en_state:
+        ref_en_state = payload.en_state
+    else:
+        en_bank = load_master_bank("en")
+        ref_en_state = build_workspace_state(en_bank, lang="en")
+
+    res = translate_zh_to_en_with_style(zh_state, ref_en_state, model_override=payload.model)
     if not res.get("success"):
         raise HTTPException(status_code=502, detail=f"AI 翻譯失敗: {res.get('error', 'unknown')}")
     return {
         "success": True,
         "zh_source": zh_state,
-        "en_reference": payload.en_state,
+        "en_reference": ref_en_state,
         "en_translated": res,
     }
 

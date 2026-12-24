@@ -326,6 +326,7 @@ def translate_zh_to_en_with_style(
     """
     Translate a Chinese resume workspace state into concise English, strictly
     mirroring the tone, phrasing, and conciseness of `ref_en_state`.
+    Uses Pydantic response_schema to guarantee exact JSON keys from Gemini.
     """
     load_dotenv(PROJECT_ROOT / ".env", override=True)
     api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
@@ -338,43 +339,40 @@ def translate_zh_to_en_with_style(
     en_ref_digest = _digest_selected_state(ref_en_state)
 
     prompt = f"""You are an expert bilingual tech resume translator.
-Translate the candidate's LATEST Chinese resume into crisp, ATS-friendly English by strictly imitating the exact writing style, conciseness, action-verb phrasing, and Markdown `**bold**` formatting of the provided Reference English Resume.
+Translate EVERY section of the candidate's LATEST Chinese resume into crisp, ATS-friendly English by imitating the writing style, conciseness, action-verb phrasing, and Markdown `**bold**` formatting of the Reference English Resume.
 
 【Strict Rules】
 1. NEVER fabricate, exaggerate, or add facts/metrics not present in the Chinese resume.
 2. Keep English bullets concise (1-2 lines each) so the final PDF fits comfortably on 1 page, matching the density of the Reference English Resume.
-3. Preserve all `id` values exactly so each translated group/bullet maps 1-to-1 back to the editor.
+3. Preserve all `id` values EXACTLY so each translated group and highlight maps 1-to-1 back to the editor.
 4. Preserve Markdown `**bold**` lead-ins and `[**Label**](url)` links if present.
-5. Output ONLY valid JSON (no markdown fences, no commentary).
+5. You MUST populate `summary_en`, ALL groups/highlights in `experience_groups_en`, and `tech_skills_en`.
 
 【Reference English Resume (Style & Tone Benchmark)】
 {json.dumps(en_ref_digest, ensure_ascii=False)}
 
 【Latest Chinese Resume (Source to Translate)】
 {json.dumps(zh_digest, ensure_ascii=False)}
-
-【Output JSON Schema】
-{{
-  "summary_en": "Translated concise English summary (matching reference length and tone)",
-  "experience_groups_en": [
-    {{
-      "id": "same group id as Chinese source",
-      "title": "Concise English group title",
-      "highlights": [
-        {{
-          "id": "same highlight id as Chinese source",
-          "text": "Concise English bullet with **bold** lead-in"
-        }}
-      ]
-    }}
-  ],
-  "tech_skills_en": "Comma-separated English technical skills"
-}}
 """
 
     try:
         from google import genai
         from google.genai import types
+        from pydantic import BaseModel
+
+        class TranslatedHighlight(BaseModel):
+            id: str
+            text: str
+
+        class TranslatedGroup(BaseModel):
+            id: str
+            title: str
+            highlights: List[TranslatedHighlight]
+
+        class TranslateEnResponse(BaseModel):
+            summary_en: str
+            experience_groups_en: List[TranslatedGroup]
+            tech_skills_en: str
 
         client = genai.Client(api_key=api_key)
         response = client.models.generate_content(
@@ -382,13 +380,29 @@ Translate the candidate's LATEST Chinese resume into crisp, ATS-friendly English
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
+                response_schema=TranslateEnResponse,
                 temperature=0.15,
             ),
         )
         raw_text = (response.text or "").strip()
         raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.IGNORECASE).strip()
         parsed = json.loads(raw_text)
-        parsed["success"] = True
-        return parsed
+        if isinstance(parsed, list) and parsed:
+            parsed = parsed[0]
+
+        # Defensive key normalization
+        summary_en = (parsed.get("summary_en") or parsed.get("summary") or "").strip()
+        groups_en = parsed.get("experience_groups_en") or parsed.get("experience_groups") or []
+        skills_en = (parsed.get("tech_skills_en") or parsed.get("tech_skills") or "").strip()
+
+        if not summary_en and not groups_en:
+            return {"success": False, "error": "AI 回傳內容為空，請切換模型或再試一次。"}
+
+        return {
+            "success": True,
+            "summary_en": summary_en,
+            "experience_groups_en": groups_en,
+            "tech_skills_en": skills_en,
+        }
     except Exception as e:
         return {"success": False, "error": str(e)}

@@ -626,12 +626,19 @@
   <!-- 3-Column EN Style-Matched Translation Modal -->
   <div id="enTranslateModal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
     <div class="bg-white rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden">
-      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50 shrink-0 flex-wrap">
         <div>
           <h3 class="font-bold text-slate-900 text-base">🌐 三欄式英文風格對照翻譯</h3>
-          <p class="text-xs text-slate-500 mt-0.5">左欄：最新中文履歷 ｜ 中欄：既有英文風格範本 ｜ 右欄：AI 對照翻譯結果（可直接微調後套用）</p>
+          <p class="text-xs text-slate-500 mt-0.5">左欄：最新中文履歷 ｜ 中欄：選定的參考英文範本 ｜ 右欄：AI 風格翻譯結果（自動保留前次紀錄）</p>
         </div>
-        <button id="closeEnTranslateModal" class="text-slate-400 hover:text-slate-700 text-xl px-2">&times;</button>
+        <div class="flex items-center gap-2">
+          <label class="text-xs font-medium text-slate-600">參考英文範本：</label>
+          <select id="enRefPresetSelect" class="text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white text-slate-800 max-w-[240px]"></select>
+          <button id="btnRunEnTranslate" class="text-xs px-3 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-sm transition">
+            ✨ 開始 AI 翻譯
+          </button>
+          <button id="closeEnTranslateModal" class="text-slate-400 hover:text-slate-700 text-xl px-2">&times;</button>
+        </div>
       </div>
 
       <div id="enTranslateBody" class="flex-1 overflow-y-auto custom-scroll p-5 space-y-4 text-xs"></div>
@@ -639,7 +646,7 @@
       <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
         <span class="text-xs text-slate-500">套用後建議點擊右側「✨ 收斂 1 頁」確認英文版剛好 1 頁。</span>
         <div class="flex items-center gap-2">
-          <button id="cancelEnTranslateModal" class="text-xs px-3 py-1.5 rounded-md border border-slate-300 hover:bg-slate-100">取消</button>
+          <button id="cancelEnTranslateModal" class="text-xs px-3 py-1.5 rounded-md border border-slate-300 hover:bg-slate-100">關閉</button>
           <button id="btnApplyAllEnTranslate" class="text-xs px-4 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">✅ 全部套用至 EN 編輯區</button>
         </div>
       </div>
@@ -1886,6 +1893,51 @@
     // -----------------------------------------------------------------------
     let latestEnTranslateData = null;
 
+    function applySingleEnTranslation(bindKey, newText) {
+      if (!currentState || !newText) return false;
+      if (bindKey === "summary") {
+        currentState.summary_text = newText;
+        return true;
+      }
+      if (bindKey === "tech_skills") {
+        currentState.skills.tech_skills = newText;
+        return true;
+      }
+      if (bindKey.startsWith("grp_title:")) {
+        const gid = bindKey.slice("grp_title:".length);
+        let targetGrp = (currentState.experience_groups || []).find((g) => g.id === gid);
+        if (!targetGrp) {
+          targetGrp = { id: gid, title: newText, enabled: true, tags: [], highlights: [] };
+          currentState.experience_groups.push(targetGrp);
+        } else {
+          targetGrp.title = newText;
+          targetGrp.enabled = true;
+        }
+        return true;
+      }
+      if (bindKey.startsWith("hl:")) {
+        const parts = bindKey.split(":");
+        const gid = parts[1];
+        const hid = parts.slice(2).join(":");
+        let targetGrp = (currentState.experience_groups || []).find((g) => g.id === gid);
+        if (!targetGrp) {
+          const zhGrp = (latestEnTranslateData?.zh_source?.experience_groups || []).find((g) => g.id === gid);
+          targetGrp = { id: gid, title: zhGrp?.title || gid, enabled: true, tags: [], highlights: [] };
+          currentState.experience_groups.push(targetGrp);
+        }
+        targetGrp.enabled = true;
+        let hl = (targetGrp.highlights || []).find((h) => h.id === hid);
+        if (hl) {
+          hl.text = newText;
+          hl.enabled = true;
+        } else {
+          targetGrp.highlights.push({ id: hid, priority: 2, tags: [], enabled: true, text: newText });
+        }
+        return true;
+      }
+      return false;
+    }
+
     function renderEnTranslateModal(data) {
       latestEnTranslateData = data;
       const zh = data.zh_source || {};
@@ -1894,20 +1946,31 @@
       const body = $("enTranslateBody");
       body.innerHTML = "";
 
+      const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
       const refBullets = {};
       (ref.experience_groups || []).forEach((g) => {
         (g.highlights || []).forEach((h) => (refBullets[h.id] = h.text));
       });
-      const zhBullets = {};
-      (zh.experience_groups || []).forEach((g) => {
-        (g.highlights || []).forEach((h) => (zhBullets[h.id] = h.text));
-      });
+
+      let shownCount = 0;
+      let skippedCount = 0;
 
       const addRow = (sectionTitle, zhText, refText, trText, bindKey) => {
+        // Omit rows where AI translation is identical to existing English reference
+        if (refText && trText && norm(refText) === norm(trText)) {
+          skippedCount += 1;
+          return;
+        }
+        shownCount += 1;
         const card = document.createElement("div");
         card.className = "rounded-xl border border-slate-200 overflow-hidden";
         card.innerHTML = `
-          <div class="bg-slate-100 px-3.5 py-1.5 font-bold text-slate-800">${escapeHtml(sectionTitle)}</div>
+          <div class="bg-slate-100 px-3.5 py-1.5 flex items-center justify-between gap-2">
+            <span class="font-bold text-slate-800">${escapeHtml(sectionTitle)}</span>
+            <button type="button" class="apply-single-en px-2.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] transition">
+              ✅ 套用此項
+            </button>
+          </div>
           <div class="grid grid-cols-3 divide-x divide-slate-200">
             <div class="p-2.5 bg-slate-50/70 whitespace-pre-wrap leading-relaxed text-slate-700">${escapeHtml(zhText || "（無對應中文）")}</div>
             <div class="p-2.5 bg-blue-50/30 whitespace-pre-wrap leading-relaxed text-slate-600">${escapeHtml(refText || "（既有英文無此條，仿照整體語氣新增）")}</div>
@@ -1916,56 +1979,153 @@
             </div>
           </div>
         `;
+        const ta = card.querySelector(".en-tr-input");
+        const applyBtn = card.querySelector(".apply-single-en");
+        applyBtn.addEventListener("click", () => {
+          const val = ta.value.trim();
+          if (!val) return;
+          if (applySingleEnTranslation(bindKey, val)) {
+            renderEditor();
+            applyBtn.textContent = "已套用 ✓";
+            applyBtn.className = "apply-single-en px-2.5 py-0.5 rounded bg-slate-400 text-white font-semibold text-[11px]";
+            showToast(`已套用「${sectionTitle}」`);
+          }
+        });
         body.appendChild(card);
       };
 
-      // Summary row
-      addRow("📝 Summary / 摘要介紹", zh.summary_text, ref.summary_text, tr.summary_en, "summary");
+      // Build lookup maps for translated groups & bullets (by id, with positional fallback)
+      const trGroups = tr.experience_groups_en || [];
+      const trGroupById = Object.fromEntries(trGroups.map((g) => [g.id, g]));
+      const trBulletById = {};
+      trGroups.forEach((g) => {
+        (g.highlights || []).forEach((h) => (trBulletById[h.id] = h.text));
+      });
 
-      // Experience groups & highlights
-      (tr.experience_groups_en || []).forEach((g, gi) => {
-        const zhGrp = (zh.experience_groups || []).find((x) => x.id === g.id);
-        const refGrp = (ref.experience_groups || []).find((x) => x.id === g.id);
-        addRow(`📂 模組標題 #${gi + 1}`, zhGrp?.title || "", refGrp?.title || "", g.title, `grp_title:${g.id}`);
-        (g.highlights || []).forEach((h, hi) => {
-          const zhPlain = (zhBullets[h.id] || "").replace(/\*\*/g, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+      // Summary row
+      addRow("📝 Summary / 摘要介紹", zh.summary_text, ref.summary_text, tr.summary_en || "", "summary");
+
+      // Always iterate over enabled Chinese groups & highlights as the canonical 3-column skeleton
+      const activeZhGroups = (zh.experience_groups || []).filter((g) => g.enabled !== false);
+      activeZhGroups.forEach((zhGrp, gi) => {
+        const refGrp = (ref.experience_groups || []).find((x) => x.id === zhGrp.id);
+        const trGrp = trGroupById[zhGrp.id] || trGroups[gi] || {};
+        addRow(`📂 模組標題 #${gi + 1}`, zhGrp.title || "", refGrp?.title || "", trGrp.title || "", `grp_title:${zhGrp.id}`);
+
+        const activeHls = (zhGrp.highlights || []).filter((h) => h.enabled !== false);
+        activeHls.forEach((zhHl, hi) => {
+          const zhPlain = (zhHl.text || "").replace(/\*\*/g, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
           const shortTitle = zhPlain.split("：")[0].split(":")[0].slice(0, 22).trim() || `條目 #${hi + 1}`;
-          addRow(`• ${shortTitle}`, zhBullets[h.id] || "", refBullets[h.id] || "", h.text, `hl:${g.id}:${h.id}`);
+          const trText = trBulletById[zhHl.id] || (trGrp.highlights && trGrp.highlights[hi]?.text) || "";
+          addRow(`• ${shortTitle}`, zhHl.text || "", refBullets[zhHl.id] || "", trText, `hl:${zhGrp.id}:${zhHl.id}`);
         });
       });
 
       // Technical skills
-      if (tr.tech_skills_en) {
-        addRow("🛠️ Technical Skills / 技術技能", zh.skills?.tech_skills, ref.skills?.tech_skills, tr.tech_skills_en, "tech_skills");
+      addRow("🛠️ Technical Skills / 技術技能", zh.skills?.tech_skills, ref.skills?.tech_skills, tr.tech_skills_en || ref.skills?.tech_skills || "", "tech_skills");
+
+      // Summary info banner at top
+      const infoBar = document.createElement("div");
+      if (shownCount === 0) {
+        infoBar.className = "rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-center text-emerald-900 font-semibold";
+        infoBar.textContent = `翻譯結果與既有英文履歷完全相同（共略過 ${skippedCount} 項），無需更新。`;
+      } else if (skippedCount > 0) {
+        infoBar.className = "rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600";
+        infoBar.textContent = `顯示 ${shownCount} 項有差異的項目（已自動略過 ${skippedCount} 項與既有英文相同的內容）`;
+      }
+      if (infoBar.textContent) {
+        body.prepend(infoBar);
       }
     }
 
-    $("btnTranslateEn").addEventListener("click", async () => {
+    function getEnCacheKey() {
+      const pairId = currentState?.target_pair_id || currentState?.preset_key || "default";
+      return `jh_en_translate_cache_${pairId}`;
+    }
+
+    function loadCachedEnTranslation() {
+      try {
+        const raw = localStorage.getItem(getEnCacheKey());
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function saveCachedEnTranslation(data) {
+      try {
+        localStorage.setItem(getEnCacheKey(), JSON.stringify(data));
+      } catch (_) {}
+    }
+
+    $("btnTranslateEn").addEventListener("click", () => {
       if (!currentState || currentLang !== "en") return;
-      const btn = $("btnTranslateEn");
+
+      // Populate reference EN preset selector from all EN presets
+      const refSel = $("enRefPresetSelect");
+      refSel.innerHTML = "";
+      Array.from($("presetSelect").options).forEach((opt) => {
+        const o = document.createElement("option");
+        o.value = opt.value;
+        o.textContent = opt.textContent;
+        if (opt.value === currentState.preset_key) o.selected = true;
+        refSel.appendChild(o);
+      });
+
+      const cached = loadCachedEnTranslation();
+      if (cached && cached.en_translated) {
+        if (cached.ref_en_preset_id && Array.from(refSel.options).some((o) => o.value === cached.ref_en_preset_id)) {
+          refSel.value = cached.ref_en_preset_id;
+        }
+        renderEnTranslateModal(cached);
+        $("btnApplyAllEnTranslate").classList.remove("hidden");
+      } else {
+        latestEnTranslateData = null;
+        $("enTranslateBody").innerHTML = `
+          <div class="rounded-xl border border-indigo-200 bg-indigo-50 p-6 text-center text-indigo-900 space-y-1.5">
+            <div class="font-bold text-sm">請選擇上方要參考語氣風格的英文履歷範本，再點擊「✨ 開始 AI 翻譯」</div>
+            <div class="text-xs text-indigo-700">翻譯結果會自動保留，關閉視窗後再次打開仍可繼續審閱與個別套用。</div>
+          </div>`;
+        $("btnApplyAllEnTranslate").classList.add("hidden");
+      }
+
+      $("enTranslateModal").classList.remove("hidden");
+    });
+
+    $("btnRunEnTranslate").addEventListener("click", async () => {
+      if (!currentState || currentLang !== "en") return;
+      if (latestEnTranslateData && !confirm("已有前次 AI 翻譯紀錄，是否要重新翻譯並覆蓋舊資料？")) {
+        return;
+      }
+      const btn = $("btnRunEnTranslate");
       btn.disabled = true;
-      btn.textContent = "翻譯中…";
+      btn.textContent = "AI 翻譯中…";
       try {
         const zhPresetId = currentState.target_pair_id || currentState.preset_key;
+        const refEnPresetId = $("enRefPresetSelect").value;
         const selectedModel = $("aiModelSelect").value;
         const res = await fetch("/api/translate-en", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             zh_preset_id: zhPresetId,
+            ref_en_preset_id: refEnPresetId,
             en_state: currentState,
             model: selectedModel,
           }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "AI 翻譯失敗");
+        data.ref_en_preset_id = refEnPresetId;
+        saveCachedEnTranslation(data);
         renderEnTranslateModal(data);
-        $("enTranslateModal").classList.remove("hidden");
+        $("btnApplyAllEnTranslate").classList.remove("hidden");
+        showToast("✨ AI 翻譯完成！");
       } catch (err) {
         showToast(err.message, true);
       } finally {
         btn.disabled = false;
-        btn.textContent = "🌐 AI 翻譯";
+        btn.textContent = "✨ 開始 AI 翻譯";
       }
     });
 
@@ -1975,40 +2135,16 @@
     $("btnApplyAllEnTranslate").addEventListener("click", () => {
       if (!currentState || !latestEnTranslateData) return;
       const inputs = Array.from(document.querySelectorAll(".en-tr-input"));
-      const valMap = {};
-      inputs.forEach((ta) => (valMap[ta.dataset.bind] = ta.value.trim()));
-
-      if (valMap["summary"]) currentState.summary_text = valMap["summary"];
-      if (valMap["tech_skills"]) currentState.skills.tech_skills = valMap["tech_skills"];
-
-      const existingGrpMap = Object.fromEntries((currentState.experience_groups || []).map((g) => [g.id, g]));
-      const trGroups = latestEnTranslateData.en_translated?.experience_groups_en || [];
-      trGroups.forEach((tg) => {
-        let targetGrp = existingGrpMap[tg.id];
-        if (!targetGrp) {
-          targetGrp = { id: tg.id, title: tg.title, enabled: true, tags: [], highlights: [] };
-          currentState.experience_groups.push(targetGrp);
-          existingGrpMap[tg.id] = targetGrp;
+      let applied = 0;
+      inputs.forEach((ta) => {
+        const val = ta.value.trim();
+        if (val && applySingleEnTranslation(ta.dataset.bind, val)) {
+          applied += 1;
         }
-        if (valMap[`grp_title:${tg.id}`]) targetGrp.title = valMap[`grp_title:${tg.id}`];
-        targetGrp.enabled = true;
-
-        const hlMap = Object.fromEntries((targetGrp.highlights || []).map((h) => [h.id, h]));
-        (tg.highlights || []).forEach((th) => {
-          const newTxt = valMap[`hl:${tg.id}:${th.id}`];
-          if (!newTxt) return;
-          if (hlMap[th.id]) {
-            hlMap[th.id].text = newTxt;
-            hlMap[th.id].enabled = true;
-          } else {
-            targetGrp.highlights.push({ id: th.id, priority: 2, tags: [], enabled: true, text: newTxt });
-          }
-        });
       });
-
       renderEditor();
       $("enTranslateModal").classList.add("hidden");
-      showToast("✅ 已套用三欄式英文翻譯！可點「✨ 收斂 1 頁」檢視排版");
+      showToast(`✅ 已套用 ${applied} 項翻譯！可點「✨ 收斂 1 頁」檢視排版`);
     });
 
     // Init (support ?job_id=...&preset=... from Edge Extension)
