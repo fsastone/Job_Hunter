@@ -65,8 +65,11 @@ from backend.logic.resume.bank_manager import (
     compile_state_to_rendercv_yaml,
     create_application_snapshot,
     create_or_bind_preset,
+    delete_preset,
+    find_duplicate_preset_by_name,
     load_master_bank,
     rename_preset,
+    set_default_preset,
     sync_state_back_to_bank,
 )
 from backend.logic.resume.job_analyzer import (
@@ -107,6 +110,11 @@ class RenamePresetPayload(BaseModel):
     new_name: str
 
 
+class PresetIdPayload(BaseModel):
+    lang: str = "zh"
+    preset_id: str
+
+
 class ExportSnapshotPayload(BaseModel):
     state: Dict[str, Any]
     company: str
@@ -117,6 +125,7 @@ class ExportSnapshotPayload(BaseModel):
     save_as_preset: bool = False
     new_preset_name: str = ""
     bind_pair_id: Optional[str] = None
+    overwrite_existing: bool = False
 
 
 class JobScorePayload(BaseModel):
@@ -282,7 +291,7 @@ def get_bank_workspace(
             target_pair_name=target_pair_name,
         )
         presets_meta = [
-            {"key": k, "name": v.get("name", k)}
+            {"key": k, "name": v.get("name", k), "is_default": k == bank.get("default_preset")}
             for k, v in bank.get("presets", {}).items()
         ]
         summaries_meta = [
@@ -310,13 +319,35 @@ def api_rename_preset(payload: RenamePresetPayload):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.post("/api/bank/default")
+def api_set_default_preset(payload: PresetIdPayload):
+    try:
+        res = set_default_preset(payload.lang, payload.preset_id)
+        return {"success": True, "default": res}
+    except (ValueError, KeyError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/bank/delete")
+def api_delete_preset(payload: PresetIdPayload):
+    try:
+        res = delete_preset(payload.lang, payload.preset_id)
+        return {"success": True, "deleted": res}
+    except (ValueError, KeyError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @app.post("/api/bank/save")
 def save_to_bank(payload: StatePayload):
     try:
         lang = payload.state.get("lang", "zh")
-        sync_state_back_to_bank(payload.state, lang=lang)
-        bank_file = "master_bank_en.yaml" if lang == "en" else "master_bank.yaml"
-        return {"success": True, "message": f"已同步儲存至 {bank_file}"}
+        res = sync_state_back_to_bank(payload.state, lang=lang)
+        if res.get("mode") == "master":
+            msg = "已儲存母庫共用基準（未自訂之角色將自動同步）"
+        else:
+            pname = res.get("preset_name", "")
+            msg = f"已儲存「{pname}」（僅更新此角色，不影響母庫）"
+        return {"success": True, "mode": res.get("mode"), "message": msg}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -391,10 +422,27 @@ def export_application(payload: ExportSnapshotPayload):
         target_name = payload.new_preset_name.strip()
         if not target_name:
             raise HTTPException(status_code=400, detail="勾選另存為新角色預設時，請輸入角色名稱")
+
+        # Duplicate name protection
+        dup = find_duplicate_preset_by_name(lang, target_name, exclude_id=payload.bind_pair_id)
+        target_preset_id = payload.bind_pair_id or None
+        if dup:
+            if not payload.overwrite_existing:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "DUPLICATE_PRESET_NAME",
+                        "message": f"已存在同名角色「{dup['name']}」",
+                        "duplicate_preset_id": dup["preset_id"],
+                        "duplicate_preset_name": dup["name"],
+                    },
+                )
+            target_preset_id = dup["preset_id"]
+
         created_preset = create_or_bind_preset(
             state=payload.state,
             new_name=target_name,
-            explicit_preset_id=payload.bind_pair_id or None,
+            explicit_preset_id=target_preset_id,
             lang=lang,
         )
         preset_id = created_preset["preset_id"]

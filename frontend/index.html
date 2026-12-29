@@ -19,7 +19,7 @@
 <body class="bg-slate-50 text-slate-800 h-screen flex flex-col overflow-hidden">
 
   <!-- Top Navbar -->
-  <header class="h-14 bg-white border-b border-slate-200 px-4 flex items-center justify-between shrink-0 z-10">
+  <header id="studioHeader" class="h-14 bg-white border-b border-slate-200 px-4 flex items-center justify-between shrink-0 z-10 transition-colors">
     <div class="flex items-center gap-3">
       <span class="font-bold text-slate-900 tracking-tight text-base">Job Hunter <span class="text-blue-600">Resume Studio</span></span>
       <span class="text-slate-300">|</span>
@@ -30,28 +30,43 @@
         <button id="btnLangEn" class="px-2.5 py-1 rounded-md transition">EN</button>
       </div>
 
-      <!-- Role Preset Selector + Inline Rename -->
+      <!-- Role Preset Selector + Hover Dropdown (Rename default, hover for Default/Delete) -->
       <div class="flex items-center gap-1.5">
         <select id="presetSelect" class="text-sm border border-slate-300 rounded-md px-2.5 py-1 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 max-w-[260px]"></select>
-        <button id="btnRenamePreset" title="重新命名此角色預設（不影響中英配對）" class="text-xs px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 transition">
-          ✏️ 改名
-        </button>
+        <div id="presetManageWrap" class="relative group py-1">
+          <button id="btnRenamePreset" title="點擊重新命名；滑鼠懸停可設為預設或刪除角色" class="text-xs px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 transition flex items-center gap-1">
+            <span>✏️ 改名</span>
+            <span class="text-[9px] text-slate-400">▾</span>
+          </button>
+          <div class="hidden group-hover:block absolute left-0 top-full pt-0.5 w-36 z-40">
+            <div class="bg-white border border-slate-200 rounded-lg shadow-lg py-1 text-xs">
+              <button id="btnSetDefaultPreset" type="button" class="w-full text-left px-3 py-1.5 hover:bg-slate-100 text-slate-700 font-medium">
+                ⭐ 設為預設
+              </button>
+              <button id="btnDeletePreset" type="button" class="w-full text-left px-3 py-1.5 hover:bg-rose-50 text-rose-600 font-medium">
+                🗑️ 刪除此角色
+              </button>
+            </div>
+          </div>
+        </div>
         <button id="btnTranslateEn" title="參照既有英文履歷語氣，將最新中文履歷翻譯成英文並開啟三欄式比對" class="hidden text-xs px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-sm transition">
           🌐 AI 翻譯
         </button>
+        <span id="masterModeBadge" class="hidden text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-violet-600 text-white">📚 母庫編輯模式</span>
         <span id="pairStatusBadge" class="hidden text-[11px] px-2 py-0.5 rounded-full font-medium"></span>
       </div>
     </div>
 
     <div class="flex items-center gap-2">
-      <button id="btnSavedJobs" class="text-xs px-3 py-1.5 rounded-md border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium transition">
-        📋 已存職缺
-      </button>
       <button id="btnKeywordsModal" class="text-xs px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium transition">
         ⚙️ 設定
       </button>
-      <button id="btnSaveBank" title="將目前修改的內容與排序更新至母庫基準" class="text-xs px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium transition">
-        儲存回母庫
+      <span class="text-slate-300">|</span>
+      <button id="btnSavedJobs" class="text-xs px-3 py-1.5 rounded-md border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium transition">
+        📋 已存職缺
+      </button>
+      <button id="btnSaveBank" title="儲存目前修改（Ctrl+S）" class="text-xs px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-sm transition">
+        💾 儲存
       </button>
       <button id="btnExportModal" class="text-xs px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-sm transition">
         匯出投遞快照
@@ -659,12 +674,70 @@
   <script>
     let currentLang = "zh";
     let currentState = null;
+    let originalBankState = null;
     let summariesList = [];
     let activeTab = "pdf"; // "pdf" | "104" | "yaml"
     let latestYamlText = "";
     let latestPlain104 = { summary: "", experience: "", leadership: "", skills: "", full_text: "" };
+    let isDirty = false;
 
     const $ = (id) => document.getElementById(id);
+
+    function getDraftKey(lang = currentLang, presetKey = currentState?.preset_key) {
+      return `jh_studio_draft_${lang || "zh"}_${presetKey || "default"}`;
+    }
+
+    function markDirty() {
+      if (!currentState) return;
+      isDirty = true;
+      try {
+        localStorage.setItem(getDraftKey(), JSON.stringify(currentState));
+      } catch (_) {}
+    }
+
+    function clearDraft(lang = currentLang, presetKey = currentState?.preset_key) {
+      isDirty = false;
+      try {
+        localStorage.removeItem(getDraftKey(lang, presetKey));
+      } catch (_) {}
+    }
+
+    function loadDraft(lang, presetKey) {
+      try {
+        const raw = localStorage.getItem(getDraftKey(lang, presetKey));
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function syncUrlJobId(jobId) {
+      const url = new URL(window.location.href);
+      if (jobId) {
+        url.searchParams.set("job_id", String(jobId));
+      } else {
+        url.searchParams.delete("job_id");
+      }
+      url.searchParams.delete("preset");
+      window.history.replaceState({}, "", url.pathname + (url.searchParams.toString() ? `?${url.searchParams.toString()}` : ""));
+    }
+
+    // Force all anchor clicks to open in a new tab so editing progress is never lost
+    document.addEventListener("click", (e) => {
+      const link = e.target.closest("a[href]");
+      if (link && link.getAttribute("href") && !link.getAttribute("href").startsWith("#")) {
+        link.setAttribute("target", "_blank");
+        link.setAttribute("rel", "noopener noreferrer");
+      }
+    });
+
+    // Warn before closing/leaving page if there are unsaved edits
+    window.addEventListener("beforeunload", (e) => {
+      if (isDirty) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
 
     function showToast(msg, isError = false) {
       const el = $("toast");
@@ -731,23 +804,68 @@
 
       const res = await fetch(`/api/bank?${params.toString()}`);
       const data = await res.json();
+      originalBankState = JSON.parse(JSON.stringify(data.state));
       currentState = data.state;
       summariesList = data.summaries || [];
 
-      // Populate preset selector
+      // If an unsaved local draft exists for this role, prompt once to restore or discard
+      const savedDraft = loadDraft(lang, currentState.preset_key);
+      if (savedDraft && savedDraft.preset_key === currentState.preset_key) {
+        if (confirm("偵測到此角色有上次未儲存的編輯暫存，是否還原？（按「取消」將清除暫存並載入母庫）")) {
+          currentState = {
+            ...currentState,
+            ...savedDraft,
+            is_fallback: currentState.is_fallback,
+            target_pair_id: currentState.target_pair_id,
+            target_pair_name: currentState.target_pair_name,
+            pair_info: currentState.pair_info,
+          };
+          isDirty = true;
+        } else {
+          clearDraft(lang, currentState.preset_key);
+        }
+      } else {
+        isDirty = false;
+      }
+
+      // Populate preset selector (Master Mode at top + Role Presets below)
       const pSel = $("presetSelect");
       pSel.innerHTML = "";
+      const masterOpt = document.createElement("option");
+      masterOpt.value = "__MASTER__";
+      masterOpt.textContent = lang === "zh" ? "📚 編輯母庫（共用基準）" : "📚 Master Library (Shared Base)";
+      if (currentState.is_master_mode) masterOpt.selected = true;
+      pSel.appendChild(masterOpt);
+
+      const sepOpt = document.createElement("option");
+      sepOpt.disabled = true;
+      sepOpt.textContent = "──────────────";
+      pSel.appendChild(sepOpt);
+
       (data.presets || []).forEach((p) => {
         const opt = document.createElement("option");
         opt.value = p.key;
-        opt.textContent = p.name;
-        if (p.key === currentState.preset_key) opt.selected = true;
+        opt.textContent = p.is_default ? `⭐ ${p.name}` : p.name;
+        if (!currentState.is_master_mode && p.key === currentState.preset_key) opt.selected = true;
         pSel.appendChild(opt);
       });
 
+      // Distinct visual styling for Master Mode vs Role Preset Mode
+      const isMaster = Boolean(currentState.is_master_mode);
+      const header = $("studioHeader");
+      header.className = isMaster
+        ? "h-14 bg-violet-50 border-b-2 border-violet-300 px-4 flex items-center justify-between shrink-0 z-10 transition-colors"
+        : "h-14 bg-white border-b border-slate-200 px-4 flex items-center justify-between shrink-0 z-10 transition-colors";
+      $("masterModeBadge").classList.toggle("hidden", !isMaster);
+      $("presetManageWrap").classList.toggle("hidden", isMaster);
+      $("btnExportModal").classList.toggle("hidden", isMaster);
+      $("btnTranslateEn").classList.toggle("hidden", isMaster || currentLang !== "en");
+
       // Pair status badge
       const pairBadge = $("pairStatusBadge");
-      if (currentState.is_fallback) {
+      if (isMaster) {
+        pairBadge.classList.add("hidden");
+      } else if (currentState.is_fallback) {
         pairBadge.textContent = `未配對（使用預設模板）`;
         pairBadge.className = "text-[11px] px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-800";
         pairBadge.classList.remove("hidden");
@@ -833,26 +951,33 @@
         card.querySelector(".grp-toggle").addEventListener("change", (e) => {
           grp.enabled = e.target.checked;
           card.classList.toggle("opacity-60", !grp.enabled);
+          markDirty();
         });
         card.querySelector(".grp-title").addEventListener("input", (e) => {
           grp.title = e.target.value;
+          markDirty();
         });
         card.querySelector(".grp-add-hl").addEventListener("click", () => {
           const newId = `exp_${Date.now().toString(36)}`;
           grp.highlights.push({ id: newId, priority: 2, tags: [], enabled: true, text: "**新經歷標題**：請輸入具體成果與量化數據。" });
           grp.enabled = true;
+          markDirty();
           renderEditor();
         });
         card.querySelector(".grp-del").addEventListener("click", () => {
           if (!confirm(`確定要刪除工作經歷模組「${grp.title}」？`)) return;
           currentState.experience_groups = currentState.experience_groups.filter((x) => x.id !== grp.id);
+          markDirty();
           renderEditor();
         });
 
         const hlList = card.querySelector(".highlights-list");
+        const isMaster = Boolean(currentState.is_master_mode);
         (grp.highlights || []).forEach((hl) => {
+          const isOv = !isMaster && hl.base_text !== undefined && hl.text !== hl.base_text;
+          hl.is_overridden = isOv;
           const row = document.createElement("div");
-          row.className = `flex items-start gap-2 p-2 rounded-lg border ${hl.enabled ? 'border-slate-200 bg-slate-50/50' : 'border-slate-100 bg-slate-50 opacity-50'}`;
+          row.className = `flex items-start gap-2 p-2 rounded-lg border ${hl.enabled ? (isOv ? 'border-amber-200 bg-amber-50/30' : 'border-slate-200 bg-slate-50/50') : 'border-slate-100 bg-slate-50 opacity-50'}`;
           row.dataset.hlId = hl.id;
           row.innerHTML = `
             <span class="drag-handle hl-handle text-slate-400 hover:text-slate-700 select-none mt-1 text-sm" title="拖曳調整列點順序">⋮⋮</span>
@@ -860,7 +985,13 @@
             <div class="flex-1">
               <textarea rows="2" class="hl-text w-full text-xs leading-relaxed bg-transparent focus:bg-white border border-transparent focus:border-blue-400 rounded p-1 focus:outline-none resize-y">${escapeHtml(hl.text)}</textarea>
               <div class="flex items-center justify-between text-[11px] text-slate-400 px-1">
-                <span>priority: P${hl.priority || 2} · ${(hl.tags || []).join(", ")}</span>
+                <div class="flex items-center gap-2">
+                  <span>priority: P${hl.priority || 2} · ${(hl.tags || []).join(", ")}</span>
+                  <span class="hl-ov-wrap ${isOv ? '' : 'hidden'} inline-flex items-center gap-1">
+                    <span class="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">已自訂</span>
+                    <button type="button" class="hl-revert text-[10px] text-blue-600 hover:underline">↺ 還原母庫</button>
+                  </span>
+                </div>
                 <span class="hl-chars">${(hl.text || "").length} 字</span>
               </div>
             </div>
@@ -869,13 +1000,27 @@
           row.querySelector(".hl-toggle").addEventListener("change", (e) => {
             hl.enabled = e.target.checked;
             row.classList.toggle("opacity-50", !hl.enabled);
+            markDirty();
           });
           row.querySelector(".hl-text").addEventListener("input", (e) => {
             hl.text = e.target.value;
             row.querySelector(".hl-chars").textContent = `${hl.text.length} 字`;
+            const nowOv = !isMaster && hl.base_text !== undefined && hl.text !== hl.base_text;
+            hl.is_overridden = nowOv;
+            row.querySelector(".hl-ov-wrap").classList.toggle("hidden", !nowOv);
+            markDirty();
+          });
+          row.querySelector(".hl-revert").addEventListener("click", () => {
+            if (hl.base_text === undefined) return;
+            hl.text = hl.base_text;
+            hl.is_overridden = false;
+            markDirty();
+            renderEditor();
+            showToast("已還原為母庫基準內容");
           });
           row.querySelector(".hl-del").addEventListener("click", () => {
             grp.highlights = grp.highlights.filter((x) => x.id !== hl.id);
+            markDirty();
             renderEditor();
           });
           hlList.appendChild(row);
@@ -889,6 +1034,7 @@
             const ids = Array.from(hlList.children).map((el) => el.dataset.hlId);
             const map = Object.fromEntries(grp.highlights.map((h) => [h.id, h]));
             grp.highlights = ids.map((id) => map[id]).filter(Boolean);
+            markDirty();
           },
         });
 
@@ -903,6 +1049,7 @@
           const ids = Array.from(grpContainer.children).map((el) => el.dataset.groupId);
           const map = Object.fromEntries(currentState.experience_groups.map((g) => [g.id, g]));
           currentState.experience_groups = ids.map((id) => map[id]).filter(Boolean);
+          markDirty();
           renderEditor();
         },
       });
@@ -923,12 +1070,15 @@
         row.querySelector(".lead-toggle").addEventListener("change", (e) => {
           item.enabled = e.target.checked;
           row.classList.toggle("opacity-50", !item.enabled);
+          markDirty();
         });
         row.querySelector(".lead-text").addEventListener("input", (e) => {
           item.text = e.target.value;
+          markDirty();
         });
         row.querySelector(".lead-del").addEventListener("click", () => {
           currentState.leadership_items = currentState.leadership_items.filter((x) => x.id !== item.id);
+          markDirty();
           renderEditor();
         });
         leadContainer.appendChild(row);
@@ -942,6 +1092,7 @@
           const ids = Array.from(leadContainer.children).map((el) => el.dataset.leadId);
           const map = Object.fromEntries(currentState.leadership_items.map((l) => [l.id, l]));
           currentState.leadership_items = ids.map((id) => map[id]).filter(Boolean);
+          markDirty();
         },
       });
 
@@ -1086,22 +1237,30 @@
       }
     }
 
-    // Language switchers (preserve pairing ID across languages!)
+    // Language switchers (confirm if unsaved edits exist; preserve pairing ID across languages!)
     $("btnLangZh").addEventListener("click", () => {
       if (currentLang === "zh") return;
+      if (isDirty && !confirm("目前有尚未儲存的編輯變更，確定要切換語言嗎？（目前草稿仍會保留於暫存）")) return;
       const pairId = currentState?.target_pair_id || currentState?.preset_key;
       const pairName = currentState?.target_pair_name || currentState?.preset_name;
       loadBank("zh", pairId, pairId, pairName);
     });
     $("btnLangEn").addEventListener("click", () => {
       if (currentLang === "en") return;
+      if (isDirty && !confirm("目前有尚未儲存的編輯變更，確定要切換語言嗎？（目前草稿仍會保留於暫存）")) return;
       const pairId = currentState?.target_pair_id || currentState?.preset_key;
       const pairName = currentState?.target_pair_name || currentState?.preset_name;
       loadBank("en", pairId, pairId, pairName);
     });
 
     // Preset selector & Rename
-    $("presetSelect").addEventListener("change", (e) => loadBank(currentLang, e.target.value));
+    $("presetSelect").addEventListener("change", (e) => {
+      if (isDirty && !confirm("目前有尚未儲存的編輯變更，確定要切換角色範本嗎？（目前草稿仍會保留於暫存）")) {
+        e.target.value = currentState?.preset_key || e.target.value;
+        return;
+      }
+      loadBank(currentLang, e.target.value);
+    });
     $("btnRenamePreset").addEventListener("click", async () => {
       if (!currentState) return;
       const newName = prompt("輸入新的角色顯示名稱（底層配對 ID 不變，不影響中英連動）：", currentState.preset_name);
@@ -1120,6 +1279,43 @@
         if (!res.ok) throw new Error(data.detail || "重新命名失敗");
         showToast(`已重新命名為「${data.renamed.name}」`);
         await loadBank(currentLang, currentState.preset_key);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $("btnSetDefaultPreset").addEventListener("click", async () => {
+      if (!currentState) return;
+      try {
+        const res = await fetch("/api/bank/default", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lang: currentLang, preset_id: currentState.preset_key }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "設定失敗");
+        showToast(`⭐ 已將「${data.default.name}」設為預設角色`);
+        await loadBank(currentLang, currentState.preset_key);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $("btnDeletePreset").addEventListener("click", async () => {
+      if (!currentState) return;
+      const msg = `確定要刪除角色範本「${currentState.preset_name}」嗎？\n（僅刪除目前語系範本，不影響已匯出的投遞快照）`;
+      if (!confirm(msg)) return;
+      try {
+        const res = await fetch("/api/bank/delete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lang: currentLang, preset_id: currentState.preset_key }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "刪除失敗");
+        clearDraft(currentLang, currentState.preset_key);
+        showToast(`🗑️ 已刪除「${data.deleted.deleted_name}」`);
+        await loadBank(currentLang, data.deleted.new_default);
       } catch (err) {
         showToast(err.message, true);
       }
@@ -1149,6 +1345,7 @@
       currentState.education[0].institution = $("eduInst").value.trim();
       currentState.education[0].area = $("eduArea").value.trim();
       currentState.education[0].degree = $("eduDegree").value.trim();
+      markDirty();
     };
     ["profName", "profLocation", "profEmail", "profPhone", "profGithub",
      "expCompanyHeader", "expStartDate", "expEndDate", "expRoleHeader", "expLocHeader",
@@ -1166,6 +1363,7 @@
         enabled: true,
         highlights: [{ id: `exp_${Date.now().toString(36)}`, priority: 2, tags: [], enabled: true, text: "**專案成果標題**：請輸入具體實績與量化成效。" }],
       });
+      markDirty();
       renderEditor();
     });
 
@@ -1178,6 +1376,7 @@
         enabled: true,
         text: "**技術專案／組織領導**：請簡述你的角色與成果。",
       });
+      markDirty();
       renderEditor();
     });
 
@@ -1189,15 +1388,17 @@
         currentState.summary_text = found.text;
         $("summaryTextarea").value = found.text;
         $("summaryCharCount").textContent = `${found.text.length} 字`;
+        markDirty();
       }
     });
     $("summaryTextarea").addEventListener("input", (e) => {
       currentState.summary_text = e.target.value;
       $("summaryCharCount").textContent = `${e.target.value.length} 字`;
+      markDirty();
     });
-    $("techSkillsInput").addEventListener("input", (e) => (currentState.skills.tech_skills = e.target.value));
-    $("certInput").addEventListener("input", (e) => (currentState.skills.certifications = e.target.value));
-    $("langInput").addEventListener("input", (e) => (currentState.skills.languages = e.target.value));
+    $("techSkillsInput").addEventListener("input", (e) => { currentState.skills.tech_skills = e.target.value; markDirty(); });
+    $("certInput").addEventListener("input", (e) => { currentState.skills.certifications = e.target.value; markDirty(); });
+    $("langInput").addEventListener("input", (e) => { currentState.skills.languages = e.target.value; markDirty(); });
 
     // Right pane tabs & buttons
     $("tabPdf").addEventListener("click", () => switchRightTab("pdf"));
@@ -1212,7 +1413,9 @@
     $("btnRender").addEventListener("click", renderPreview);
     $("btnAutoFit").addEventListener("click", runAutoFit);
 
-    $("btnSaveBank").addEventListener("click", async () => {
+    // Word-like Direct Save (Role Mode saves isolated overrides; Master Mode saves shared base)
+    async function saveCurrentWorkspace() {
+      if (!currentState) return;
       syncStateFromDesignInputs();
       try {
         const res = await fetch("/api/bank/save", {
@@ -1222,11 +1425,15 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "儲存失敗");
-        showToast(data.message);
+        originalBankState = JSON.parse(JSON.stringify(currentState));
+        clearDraft();
+        showToast(`✅ ${data.message}`);
       } catch (err) {
         showToast(err.message, true);
       }
-    });
+    }
+
+    $("btnSaveBank").addEventListener("click", saveCurrentWorkspace);
 
     // Export Snapshot Modal (with optional Save as New / Paired Preset)
     $("expSaveAsPreset").addEventListener("change", (e) => {
@@ -1256,7 +1463,7 @@
     $("closeExportModal").addEventListener("click", () => $("exportModal").classList.add("hidden"));
     $("cancelExportModal").addEventListener("click", () => $("exportModal").classList.add("hidden"));
 
-    $("confirmExport").addEventListener("click", async () => {
+    async function performExport(overwriteExisting = false, overridePairId = null) {
       syncStateFromDesignInputs();
       const company = $("expCompany").value.trim();
       const role_title = $("expRole").value.trim();
@@ -1272,9 +1479,11 @@
         return;
       }
 
-      const bindPairId = (saveAsPreset && currentState?.is_fallback && currentState?.target_pair_id)
-        ? currentState.target_pair_id
-        : null;
+      const bindPairId = overridePairId || (
+        (saveAsPreset && currentState?.is_fallback && currentState?.target_pair_id)
+          ? currentState.target_pair_id
+          : null
+      );
 
       $("exportModal").classList.add("hidden");
       setLoading(true, "正在匯出不可變快照...");
@@ -1292,13 +1501,29 @@
             save_as_preset: saveAsPreset,
             new_preset_name: newPresetName,
             bind_pair_id: bindPairId,
+            overwrite_existing: overwriteExisting,
           }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "匯出失敗");
+
+        // Duplicate preset name conflict -> ask user whether to overwrite or rename
+        if (res.status === 409 && data.detail?.code === "DUPLICATE_PRESET_NAME") {
+          setLoading(false);
+          const dup = data.detail;
+          if (confirm(`已存在同名角色「${dup.duplicate_preset_name}」，是否直接覆蓋更新該角色（保留原中英配對）？\n按「取消」可回去修改名稱。`)) {
+            await performExport(true, dup.duplicate_preset_id);
+          } else {
+            $("exportModal").classList.remove("hidden");
+            $("expNewPresetName").focus();
+          }
+          return;
+        }
+
+        if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "匯出失敗");
+        clearDraft();
 
         if (data.created_preset) {
-          showToast(`快照已匯出，並已建立角色預設「${data.created_preset.name}」`);
+          showToast(`快照已匯出，並已更新角色「${data.created_preset.name}」`);
           await loadBank(currentLang, data.created_preset.preset_id);
         } else {
           showToast(`已匯出快照至 ${data.snapshot.folder}`);
@@ -1308,13 +1533,18 @@
       } finally {
         setLoading(false);
       }
-    });
+    }
 
-    // Keyboard shortcut: Ctrl+Enter to render
+    $("confirmExport").addEventListener("click", () => performExport(false, null));
+
+    // Keyboard shortcuts: Ctrl+Enter to render, Ctrl+S to save
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
         renderPreview();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveCurrentWorkspace();
       }
     });
 
@@ -1453,6 +1683,7 @@
               }
             }
             if (applied) {
+              markDirty();
               renderEditor();
               card.querySelector(".apply-bullet-btn").textContent = "已套用 ✓";
               card.querySelector(".apply-bullet-btn").className = "apply-bullet-btn shrink-0 px-3 py-1 rounded-md bg-slate-400 text-white font-semibold";
@@ -1499,6 +1730,7 @@
                 }
               }
             }
+            markDirty();
             renderEditor();
             row.querySelector(".trim-deemph").textContent = "已去粗體 ✓";
             showToast(`已移除「${tr.label}」粗體以淡化顯示`);
@@ -1511,6 +1743,7 @@
                 }
               }
             }
+            markDirty();
             renderEditor();
             row.querySelector(".trim-hide").textContent = "已隱藏 ✓";
             showToast(`已暫時隱藏「${tr.label}」（可隨時重新勾選）`);
@@ -1565,9 +1798,13 @@
     async function loadTargetJob(jobId) {
       try {
         const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
-        if (!res.ok) return;
+        if (!res.ok) {
+          syncUrlJobId(null);
+          return;
+        }
         const data = await res.json();
         activeTargetJobId = data.job.id;
+        syncUrlJobId(activeTargetJobId);
         renderTargetJobDetails(data.job, data.analysis || {});
       } catch (e) {
         console.warn("Failed to load target job:", e);
@@ -1624,6 +1861,7 @@
       const txt = $("diffSumNew").value.trim();
       if (!txt || !currentState) return;
       currentState.summary_text = txt;
+      markDirty();
       renderEditor();
       showToast("✅ 已套用建議摘要！");
     });
@@ -1636,6 +1874,7 @@
         if (!recIds.includes(g.id)) reordered.push(g);
       });
       currentState.experience_groups = reordered;
+      markDirty();
       renderEditor();
       showToast("✅ 已套用工作經歷模組順序！");
     });
@@ -1648,6 +1887,7 @@
     $("btnCloseTargetJob").addEventListener("click", () => {
       $("targetJobBar").classList.add("hidden");
       activeTargetJobId = null;
+      syncUrlJobId(null);
     });
 
     // -----------------------------------------------------------------------
@@ -1985,6 +2225,7 @@
           const val = ta.value.trim();
           if (!val) return;
           if (applySingleEnTranslation(bindKey, val)) {
+            markDirty();
             renderEditor();
             applyBtn.textContent = "已套用 ✓";
             applyBtn.className = "apply-single-en px-2.5 py-0.5 rounded bg-slate-400 text-white font-semibold text-[11px]";
@@ -2142,6 +2383,7 @@
           applied += 1;
         }
       });
+      if (applied > 0) markDirty();
       renderEditor();
       $("enTranslateModal").classList.add("hidden");
       showToast(`✅ 已套用 ${applied} 項翻譯！可點「✨ 收斂 1 頁」檢視排版`);
