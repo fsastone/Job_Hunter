@@ -19,5 +19,5 @@ Else
 End If
 
 shell.CurrentDirectory = projectDir
-cmd = Chr(34) & runner & Chr(34) & " " & Chr(34) & studioPy & Chr(34) & " --auto-shutdown 6"
+cmd = Chr(34) & runner & Chr(34) & " " & Chr(34) & studioPy & Chr(34) & " --browser edge --auto-shutdown 6"
 shell.Run cmd, 0, False

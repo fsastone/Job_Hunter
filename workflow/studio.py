@@ -10,6 +10,8 @@ Usage:
 import argparse
 import io
 import os
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -43,13 +45,39 @@ def _is_server_running(url: str) -> bool:
         return False
 
 
-def _open_browser_when_ready(url: str):
+def _open_in_browser(url: str, browser: str = "default"):
+    """Open URL in specified browser (e.g. 'edge', 'chrome'), falling back to system default."""
+    b = (browser or "default").strip().lower()
+    if b == "edge" and sys.platform == "win32":
+        candidates = [
+            shutil.which("msedge"),
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        ]
+        for exe in candidates:
+            if exe and Path(exe).exists():
+                subprocess.Popen([exe, url], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                return
+    elif b == "chrome" and sys.platform == "win32":
+        candidates = [
+            shutil.which("chrome"),
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        ]
+        for exe in candidates:
+            if exe and Path(exe).exists():
+                subprocess.Popen([exe, url], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                return
+    webbrowser.open(url)
+
+
+def _open_browser_when_ready(url: str, browser: str = "default"):
     for _ in range(40):
         if _is_server_running(url):
-            webbrowser.open(url)
+            _open_in_browser(url, browser)
             return
         time.sleep(0.2)
-    webbrowser.open(url)
+    _open_in_browser(url, browser)
 
 
 def main():
@@ -57,6 +85,13 @@ def main():
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true", help="啟動後不自動開啟瀏覽器")
+    parser.add_argument(
+        "--browser",
+        type=str,
+        default="default",
+        choices=["default", "edge", "chrome"],
+        help="指定開啟 Studio 的瀏覽器（預設依系統設定）",
+    )
     parser.add_argument(
         "--auto-shutdown",
         type=float,
@@ -70,7 +105,7 @@ def main():
     # Single-instance check: if already running, just open the browser tab and exit
     if _is_server_running(url):
         if not args.no_browser:
-            webbrowser.open(url)
+            _open_in_browser(url, args.browser)
         return
 
     if args.auto_shutdown > 0:
@@ -80,7 +115,7 @@ def main():
         print(f"[Studio] 正在啟動 Job Hunter Resume Studio: {url}")
 
     if not args.no_browser:
-        threading.Thread(target=_open_browser_when_ready, args=(url,), daemon=True).start()
+        threading.Thread(target=_open_browser_when_ready, args=(url, args.browser), daemon=True).start()
 
     # Under pythonw.exe (windowless), disable uvicorn's default console log_config to prevent stream errors
     log_config = None if sys.stdout is None else uvicorn.config.LOGGING_CONFIG

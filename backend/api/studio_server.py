@@ -180,8 +180,8 @@ def _auto_shutdown_watchdog(timeout_sec: float):
         time.sleep(0.5)
         now = time.time()
         with _TABS_LOCK:
-            # Prune tabs whose heartbeat timed out (> 5s without ping)
-            stale = [tid for tid, ts in _ACTIVE_TABS.items() if now - ts > 5.0]
+            # Prune tabs only after 180s without ping (avoids false kills from Chromium/Edge background throttling)
+            stale = [tid for tid, ts in _ACTIVE_TABS.items() if now - ts > 180.0]
             for tid in stale:
                 _ACTIVE_TABS.pop(tid, None)
 

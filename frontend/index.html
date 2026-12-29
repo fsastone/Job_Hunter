@@ -2158,7 +2158,10 @@
       }).catch(() => {});
     };
     sendHeartbeat();
-    setInterval(sendHeartbeat, 2000);
+    setInterval(sendHeartbeat, 5000);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") sendHeartbeat();
+    });
     window.addEventListener("pagehide", () => {
       const payload = new Blob([JSON.stringify({ tab_id: STUDIO_TAB_ID })], { type: "application/json" });
       navigator.sendBeacon("/api/tab-close", payload);
