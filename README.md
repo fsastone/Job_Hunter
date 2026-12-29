@@ -60,6 +60,8 @@ GEMINI_API_KEY=your_google_gemini_api_key_here
 ```
 
 ### 3. 啟動 Resume Studio
+- **Windows 一鍵背景啟動（推薦，免開終端機）**：直接雙擊專案根目錄的 **`Start_Resume_Studio.vbs`**，會於背景靜默啟動伺服器並自動開啟瀏覽器；關閉所有 Studio 分頁 6 秒後自動結束伺服器。
+- **指令列啟動**：
 ```bash
 python workflow/studio.py
 ```

@@ -2147,6 +2147,23 @@
       showToast(`✅ 已套用 ${applied} 項翻譯！可點「✨ 收斂 1 頁」檢視排版`);
     });
 
+    // Tab Heartbeat & Close Beacon (supports silent auto-shutdown 6s after last tab closes)
+    const STUDIO_TAB_ID = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const sendHeartbeat = () => {
+      fetch("/api/heartbeat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tab_id: STUDIO_TAB_ID }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+    sendHeartbeat();
+    setInterval(sendHeartbeat, 2000);
+    window.addEventListener("pagehide", () => {
+      const payload = new Blob([JSON.stringify({ tab_id: STUDIO_TAB_ID })], { type: "application/json" });
+      navigator.sendBeacon("/api/tab-close", payload);
+    });
+
     // Init (support ?job_id=...&preset=... from Edge Extension)
     switchRightTab("pdf");
     const initParams = new URLSearchParams(window.location.search);

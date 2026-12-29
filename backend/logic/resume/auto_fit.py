@@ -224,28 +224,23 @@ def render_yaml_to_pdf(yaml_data: Dict[str, Any], output_pdf: Path) -> Tuple[boo
             "--dont-generate-html",
             "--dont-generate-png",
         ]
-        result = subprocess.run(
-            cmd,
-            cwd=str(tmp_path),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-        )
+        run_kwargs: Dict[str, Any] = {
+            "cwd": str(tmp_path),
+            "capture_output": True,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "env": env,
+        }
+        if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+            run_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+        result = subprocess.run(cmd, **run_kwargs)
 
         pdf_candidate = out_dir / "resume.pdf"
         if result.returncode != 0 or not pdf_candidate.exists():
             # Fallback: try plain `rendercv render` in case CLI flags differ
-            fallback = subprocess.run(
-                cmd_base + ["render", str(yaml_file)],
-                cwd=str(tmp_path),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                env=env,
-            )
+            fallback = subprocess.run(cmd_base + ["render", str(yaml_file)], **run_kwargs)
             pdfs = list(tmp_path.glob("**/*.pdf"))
             if fallback.returncode != 0 or not pdfs:
                 err = (result.stderr or result.stdout or fallback.stderr or fallback.stdout).strip()

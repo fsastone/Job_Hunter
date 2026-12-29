@@ -12,18 +12,21 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import yaml
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
-# Ensure real-time UTF-8 output on Windows
-if sys.platform == "win32":
+# Ensure real-time UTF-8 output on Windows (safe when running under pythonw.exe where stdout is None)
+if sys.platform == "win32" and sys.stdout is not None:
     if hasattr(sys.stdout, "buffer") and not isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", line_buffering=True)
     elif hasattr(sys.stdout, "reconfigure"):
@@ -163,6 +166,40 @@ class TranslateEnPayload(BaseModel):
     model: Optional[str] = None
 
 
+_ACTIVE_TABS: Dict[str, float] = {}
+_TABS_LOCK = threading.Lock()
+_EVER_HAD_TAB = False
+_EMPTY_SINCE: Optional[float] = None
+_START_TIME = time.time()
+
+
+def _auto_shutdown_watchdog(timeout_sec: float):
+    """Shut down background server `timeout_sec` seconds after the last Studio tab closes."""
+    global _EMPTY_SINCE
+    while True:
+        time.sleep(0.5)
+        now = time.time()
+        with _TABS_LOCK:
+            # Prune tabs whose heartbeat timed out (> 5s without ping)
+            stale = [tid for tid, ts in _ACTIVE_TABS.items() if now - ts > 5.0]
+            for tid in stale:
+                _ACTIVE_TABS.pop(tid, None)
+
+            if _ACTIVE_TABS:
+                _EMPTY_SINCE = None
+                continue
+
+            if _EVER_HAD_TAB:
+                if _EMPTY_SINCE is None:
+                    _EMPTY_SINCE = now
+                elif now - _EMPTY_SINCE >= timeout_sec:
+                    os._exit(0)
+            else:
+                # Startup grace period: if no browser ever connects within 45s, exit cleanly
+                if now - _START_TIME >= 45.0:
+                    os._exit(0)
+
+
 @app.on_event("startup")
 def _startup():
     init_db()
@@ -171,6 +208,46 @@ def _startup():
     res = cleanup_stale_jobs(days=7)
     if res["deleted"] or res["archived"]:
         print(f"[DB Cleanup] 啟動自動清洗（7天規則）：刪除 {res['deleted']} 筆未製作履歷職缺，封存 {res['archived']} 筆已製作履歷職缺。")
+
+    auto_sec_raw = os.getenv("STUDIO_AUTO_SHUTDOWN_SECONDS", "0").strip()
+    try:
+        auto_sec = float(auto_sec_raw)
+    except ValueError:
+        auto_sec = 0.0
+    if auto_sec > 0:
+        threading.Thread(target=_auto_shutdown_watchdog, args=(auto_sec,), daemon=True).start()
+
+
+@app.post("/api/heartbeat")
+async def tab_heartbeat(request: Request):
+    global _EVER_HAD_TAB, _EMPTY_SINCE
+    try:
+        body = await request.json()
+        tab_id = str(body.get("tab_id") or "default")
+    except Exception:
+        tab_id = "default"
+    with _TABS_LOCK:
+        _EVER_HAD_TAB = True
+        _EMPTY_SINCE = None
+        _ACTIVE_TABS[tab_id] = time.time()
+    return {"ok": True}
+
+
+@app.post("/api/tab-close")
+async def tab_close(request: Request):
+    global _EMPTY_SINCE
+    try:
+        raw = await request.body()
+        data = json.loads(raw.decode("utf-8")) if raw else {}
+        tab_id = str(data.get("tab_id") or "")
+    except Exception:
+        tab_id = ""
+    with _TABS_LOCK:
+        if tab_id:
+            _ACTIVE_TABS.pop(tab_id, None)
+        if not _ACTIVE_TABS and _EVER_HAD_TAB and _EMPTY_SINCE is None:
+            _EMPTY_SINCE = time.time()
+    return {"ok": True}
 
 
 @app.get("/", response_class=HTMLResponse)
